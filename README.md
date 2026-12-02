@@ -40,7 +40,7 @@ annotations (`readOnlyHint`, `destructiveHint`, send-like names). An unannotated
 ## Quick start
 
 ```bash
-git clone https://github.com/OWNER/bridle && cd bridle && pip install -e .
+git clone https://github.com/vladbondarenko97/bridle && cd bridle && pip install -e .
 bridle selftest
 
 # any OpenAI-compatible model: Ollama, llama.cpp, LM Studio, oMLX, OpenAI, Gemini, OpenRouter, Claude
