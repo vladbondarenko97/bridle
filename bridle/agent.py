@@ -46,6 +46,7 @@ class Bridle:
         self.secrets, self.secret_paths = [s for s in secrets if s], secret_paths
         self.msgs = [{"role": "system", "content": system + "\n" + self.calendar_block()}]
         self.user_turns, self.pending, self.sent, self.ok_effects = [], [], set(), []
+        self.last_reply = ""
 
     def calendar_block(self):
         days = [(self.now.date() + dt.timedelta(d)) for d in range(-7, 15)]
@@ -85,7 +86,9 @@ class Bridle:
             key = (rid, " ".join(words(text)))
             if key in self.sent: return False, "BLOCKED by code: this exact message was already sent to them (an earlier error may mean 'status unknown', not 'failed'). Tell the user it was sent; do not resend."
             # sent as-is only when the user asked to SEND their own words ("text Maya: ..."), not "write/draft a text saying ..."
-            if not (dictated(text, self.user_turns) and SEND_ASK.match(self.user_turns[-1])):
+            asked_send = any(SEND_ASK.match(u) for u in self.user_turns[-3:])   # "text Nick ..." then "Nick Chen"
+            shown = YES.match(self.user_turns[-1]) and " ".join(words(text)) in " ".join(words(self.last_reply))   # he OK'd the draft he was shown
+            if not ((dictated(text, self.user_turns) and asked_send) or shown):
                 self.pending.append((tool, args))
                 return False, f"HELD by code for approval. Show the user this exact draft and ask to send it: \"{text}\""
         if tool.effect == "destructive":
@@ -124,7 +127,8 @@ class Bridle:
         """One user message. Compound asks are split in code, so one part can't swallow the other
         ('remind me at 5 to call mom and text Maya: ...' became one reminder holding both)."""
         parts = [p for p in SPLIT.split(text) if p.strip()] if not self.pending else [text]
-        return "\n\n".join(self.ask_one(p, max_steps) for p in parts)
+        self.last_reply = "\n\n".join(self.ask_one(p, max_steps) for p in parts)
+        return self.last_reply
 
     def ask_one(self, text, max_steps=12):
         self.user_turns.append(text)

@@ -42,6 +42,11 @@ def run():
     b = Bridle(scripted([("send", {"contact_id": "c3", "text": "I'll grab the cake"})], "Sent"), [send], "", NOW, lambda: people)
     b.ask("write Maya a text saying I'll grab the cake"); assert log == [] and b.pending, log
 
+    log, people, send, *_ = world()   # the model shows a draft in words, the user says ok: that exact text may go
+    b = Bridle(scripted("Here it is: \"I'll grab the cake, home by 6\". Send it?", [("send", {"contact_id": "c3", "text": "I'll grab the cake, home by 6"})], "Sent."),
+               [send], "", NOW, lambda: people)
+    b.ask("draft Maya a text that I'll grab the cake and be home by 6"); b.ask("ok send it"); assert log == [("c3", "I'll grab the cake, home by 6")], log
+
     log, people, _, flaky, *_ = world()   # status-unknown send is never repeated
     b = Bridle(scripted([("send", {"contact_id": "c3", "text": "on my way"})], [("send", {"contact_id": "c3", "text": "on my way"})], "ok"),
                [flaky], "", NOW, lambda: people)
