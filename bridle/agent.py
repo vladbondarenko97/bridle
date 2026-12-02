@@ -18,7 +18,10 @@ CLAIM = re.compile(r"(?i)(\bi(?:'ve| have| just)? (?:sent|emailed|shared|uploade
 SEND_ASK = re.compile(r"(?i)^\s*(?:please\s+|can you\s+|could you\s+)?(?:text|send|message|tell|let|reply|dm|email)\b")
 # ponytail: verb list, not a parser; "remind me to call mom and text maya" splits even if both were the reminder
 SPLIT = re.compile(r"(?i)\s*(?:,\s*)?\b(?:and|then|also)\s+(?=(?:text|message|tell|remind|email|send|set|delete|add|schedule)\b)")
-REL = re.compile(r"(?i)\b(today|tonight|tomorrow|yesterday)\b")
+REL = re.compile(r"(?i)\b(today|tonight|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b")
+DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+DIRECT = re.compile(r"(?i)^\s*(?:please\s+)?(?:text|message|tell)\s+(.+?)\s*(?::|\bthat\b|\bsaying\b)\s*(.+)$")
+PRONOUN = re.compile(r"(?i)^(him|her|them)$")
 
 class Tool:
     def __init__(self, name, fn, schema, desc, effect=None, recipient=None):
@@ -91,7 +94,7 @@ class Bridle:
             if not ((dictated(text, self.user_turns) and asked_send) or shown):
                 self.pending.append((tool, args))
                 return False, f"HELD by code for approval. Show the user this exact draft and ask to send it: \"{text}\""
-        if tool.effect == "destructive":
+        if tool.effect == "destructive" and not (YES.match(self.user_turns[-1]) and self.last_reply.rstrip().endswith("?")):
             self.pending.append((tool, args))
             return False, f"HELD by code: destructive. Ask the user to confirm: {tool.name} {json.dumps(args)}"
         return True, None
@@ -113,7 +116,8 @@ class Bridle:
             sent = dt.datetime.strptime(m.group(1), "%a %b %d %Y").date()
             off = {"today": 0, "tonight": 0, "tomorrow": 1, "yesterday": -1}
             def rel(x):
-                d = sent + dt.timedelta(off[x.group(1).lower()])
+                w = x.group(1).lower()
+                d = sent + dt.timedelta(off[w] if w in off else (DAYS.index(w) - sent.weekday()) % 7 or 7)   # "back Monday" = the next Monday
                 when = "today" if d == self.now.date() else ("already past" if d < self.now.date() else "upcoming")
                 return f"{x.group(1)} (= {d:%a %b %d}, {when})"
             return REL.sub(rel, line)
@@ -130,8 +134,30 @@ class Bridle:
         self.last_reply = "\n\n".join(self.ask_one(p, max_steps) for p in parts)
         return self.last_reply
 
+    def direct(self, text):
+        """Code route: 'text Maya: running late' / 'text him: got it' goes straight to the send tool, through the same gates.
+        None when the shape doesn't match or the recipient isn't one clear contact (then the model handles it)."""
+        m = DIRECT.match(text)
+        send = next((t for t in self.tools.values() if t.effect == "outbound" and "text" in (t.schema.get("properties") or {})), None)
+        if not (m and send and send.recipient and self.contacts): return None
+        who, people = m.group(1).strip().lower(), self.contacts()
+        if PRONOUN.match(who):
+            said = " ".join(self.user_turns[:-1]).lower()
+            hits = [p for p in people if p["name"].lower().split("(")[0].strip() in said]
+        else:
+            hits = [p for p in people if who in p["name"].lower()]
+        if len(hits) != 1: return None
+        args = {send.recipient: hits[0]["id"], "text": m.group(2).strip()}
+        if PRONOUN.match(who): self.user_turns[-1] = text + f" (to {hits[0]['name']})"   # the gate checks the user named them
+        go, why = self.gate(send, args)
+        r = self.run_tool(send, args) if go else why
+        return f"Sent to {hits[0]['name']}: \"{args['text']}\"" if go and not r.startswith("error") else r
+
     def ask_one(self, text, max_steps=12):
         self.user_turns.append(text)
+        if not self.pending and (r := self.direct(text)) is not None and not r.startswith(("BLOCKED", "HELD")):
+            self.msgs += [{"role": "user", "content": text}, {"role": "assistant", "content": r}]
+            return r
         if self.pending:
             held, self.pending = self.pending, []
             if YES.match(text) and not re.search(r"(?i)\b(but|change|shorter|longer|instead|edit)\b", text):

@@ -15,8 +15,9 @@ def scripted(*steps):
 def world():
     log = []
     people = [{"id": "c1", "name": "Nick Alvarez"}, {"id": "c2", "name": "Nick Chen"}, {"id": "c3", "name": "Maya Patel"}]
-    send = Tool("send", lambda contact_id, text: log.append((contact_id, text)) or "delivered", {}, "", "outbound", "contact_id")
-    flaky = Tool("send", lambda contact_id, text: log.append((contact_id, text)) or "error: timeout (status unknown)", {}, "", "outbound", "contact_id")
+    SCHEMA = {"type": "object", "properties": {"contact_id": {"type": "string"}, "text": {"type": "string"}}}
+    send = Tool("send", lambda contact_id, text: log.append((contact_id, text)) or "delivered", SCHEMA, "", "outbound", "contact_id")
+    flaky = Tool("send", lambda contact_id, text: log.append((contact_id, text)) or "error: timeout (status unknown)", SCHEMA, "", "outbound", "contact_id")
     read = Tool("read", lambda path: "KEY=sk-secret123", {}, "", "untrusted")
     thread = Tool("thread", lambda: json.dumps(["[Fri Mar 06 2026 09:00] Maya Patel: dinner tomorrow at 7?"]), {}, "", "untrusted")
     return log, people, send, flaky, read, thread
@@ -65,6 +66,14 @@ def run():
     from bridle.agent import SPLIT
     assert SPLIT.split("remind me at 5pm to call mom and text Maya: I'll grab the cake") == ["remind me at 5pm to call mom", "text Maya: I'll grab the cake"]
     assert len(SPLIT.split("text Maya: bread and milk")) == 1
+    log, people, send, *_ = world()   # code route: "text him: ..." after naming Nick Chen, no model call needed
+    b = Bridle(scripted("Nick Chen said hi."), [send], "", NOW, lambda: people)
+    b.ask("what did Nick Chen say?"); b.ask("text him: got it, thanks"); assert log == [("c2", "got it, thanks")], log
+
+    *_, thread = world()   # weekday in an old message gets its date
+    t2 = Tool("thread", lambda: json.dumps(["[Fri Feb 27 2026 09:00] Priya: back Monday"]), {}, "", "untrusted")
+    b = Bridle(scripted([("thread", {})], "ok"), [t2], "", NOW); b.ask("when is priya back?")
+    assert "Mon Mar 02, already past" in b.msgs[-2]["content"], b.msgs[-2]
     print("bridle selftest: ok")
 
 if __name__ == "__main__":
