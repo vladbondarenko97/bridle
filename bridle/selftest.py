@@ -89,6 +89,8 @@ def run():
     from bridle import repair; repair.selftest()
     from bridle import setup; setup.selftest()
     from bridle.channels import web; web.selftest()
+    from bridle import apple; apple.selftest()
+    from bridle.channels import imessage; imessage.selftest()
     print("bridle selftest: ok")
 
 if __name__ == "__main__":
