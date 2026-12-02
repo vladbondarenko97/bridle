@@ -91,6 +91,7 @@ def run():
     from bridle.channels import web; web.selftest()
     from bridle import apple; apple.selftest()
     from bridle.channels import imessage; imessage.selftest()
+    from bridle import timeparse, scheduler, routes; timeparse.selftest(); scheduler.selftest(); routes.selftest()
     print("bridle selftest: ok")
 
 if __name__ == "__main__":
