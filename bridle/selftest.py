@@ -74,6 +74,16 @@ def run():
     t2 = Tool("thread", lambda: json.dumps(["[Fri Feb 27 2026 09:00] Priya: back Monday"]), {}, "", "untrusted")
     b = Bridle(scripted([("thread", {})], "ok"), [t2], "", NOW); b.ask("when is priya back?")
     assert "Mon Mar 02, already past" in b.msgs[-2]["content"], b.msgs[-2]
+    import os, tempfile
+    from bridle import config, store
+    config.HOME = __import__("pathlib").Path(tempfile.mkdtemp())   # runtime: code route first, then the model; every turn traced
+    from bridle.assistant import Runtime, route, ROUTES
+    @route(r"^ping$")
+    def ping(rt, conv, m, text): return "pong"
+    rt = Runtime(cfg=config.load(), modules=[], chat=scripted("hello from the model"))
+    assert rt.handle("test", "me", "ping") == "pong" and rt.handle("test", "me", "hi") == "hello from the model"
+    assert [t["route"] for t in store.traces()] == ["agent", "ping"], store.traces()
+    ROUTES.remove(next(r for r in ROUTES if r[1] is ping))
     print("bridle selftest: ok")
 
 if __name__ == "__main__":
