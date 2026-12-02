@@ -84,6 +84,8 @@ def run():
     assert rt.handle("test", "me", "ping") == "pong" and rt.handle("test", "me", "hi") == "hello from the model"
     assert [t["route"] for t in store.traces()] == ["agent", "ping"], store.traces()
     ROUTES.remove(next(r for r in ROUTES if r[1] is ping))
+    from bridle import repair; repair.selftest()
+    from bridle import setup; setup.selftest()
     print("bridle selftest: ok")
 
 if __name__ == "__main__":
