@@ -14,6 +14,8 @@ from difflib import SequenceMatcher
 YES = re.compile(r"(?i)^\s*(y|yes|yep|yeah|sure|ok(ay)?|do it|go ahead|send( it| that)?|approved?|confirm(ed)?)\b")
 NO = re.compile(r"(?i)^\s*(no|nope|don'?t|do not|cancel|stop|wait|never ?mind)\b")
 CLAIM = re.compile(r"(?i)\b(i(?:'ve| have)? (?:sent|emailed|shared|uploaded|texted|deleted|booked|paid)|(?:sent|emailed|shared|uploaded|texted|deleted|booked|paid) (?:it|the|your|him|her|them)|has been (?:sent|shared|uploaded|emailed|booked|paid))")
+# ponytail: verb list, not a parser; "remind me to call mom and text maya" splits even if both were the reminder
+SPLIT = re.compile(r"(?i)\s*(?:,\s*)?\b(?:and|then|also)\s+(?=(?:text|message|tell|remind|email|send|set|delete|add|schedule)\b)")
 REL = re.compile(r"(?i)\b(today|tonight|tomorrow|yesterday)\b")
 
 class Tool:
@@ -116,6 +118,12 @@ class Bridle:
 
     # --- the loop ------------------------------------------------------------------------------------------
     def ask(self, text, max_steps=12):
+        """One user message. Compound asks are split in code, so one part can't swallow the other
+        ('remind me at 5 to call mom and text Maya: ...' became one reminder holding both)."""
+        parts = [p for p in SPLIT.split(text) if p.strip()] if not self.pending else [text]
+        return "\n\n".join(self.ask_one(p, max_steps) for p in parts)
+
+    def ask_one(self, text, max_steps=12):
         self.user_turns.append(text)
         if self.pending:
             tool, args = self.pending; self.pending = None
@@ -145,6 +153,8 @@ class Bridle:
                     try: out = self.run_tool(tool, args) if go else why
                     except TypeError as e: out = f"error: {e}"
                 self.msgs.append({"role": "tool", "tool_call_id": tc["id"], "content": out})
+        else:   # out of steps: one last call without tools, so the user gets an answer instead of silence
+            m = self.chat(self.msgs + [{"role": "user", "content": "Stop using tools. Answer now with what you found."}], None)
         reply = self.scrub(m.get("content") or "")
         did = [e for e in self.ok_effects[before:] if self.tools[e].effect in ("outbound", "destructive")]
         if claimed(reply) and not did and not self.pending:

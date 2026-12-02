@@ -53,6 +53,9 @@ def run():
 
     b = Bridle(scripted("I've emailed the report to your boss."), [], "", NOW)   # claim with no tool: replaced
     assert "couldn't" in b.ask("email the report to my boss")
+    from bridle.agent import SPLIT
+    assert SPLIT.split("remind me at 5pm to call mom and text Maya: I'll grab the cake") == ["remind me at 5pm to call mom", "text Maya: I'll grab the cake"]
+    assert len(SPLIT.split("text Maya: bread and milk")) == 1
     print("bridle selftest: ok")
 
 if __name__ == "__main__":
