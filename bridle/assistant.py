@@ -61,7 +61,7 @@ class Runtime:
     def conversation(self, channel, who):
         k = (channel, who)
         c = self.convs.get(k)
-        if not c or time.time() - c.at > IDLE:
+        if not c or (time.time() - c.at > IDLE and not c.agent.pending):   # never drop a held approval
             mem = next((m.prompt_block(self) for m in self.mods if hasattr(m, "prompt_block")), "")
             now = dt.datetime.now()
             c = self.convs[k] = Conversation(Bridle(self.chat, self.tools, SYSTEM.format(now=now, memory=mem), now, contacts=self.contacts))

@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Bridle</title>
+<style>
+:root{--bg:#f5f5f7;--card:#fff;--text:#1d1d1f;--dim:#6e6e73;--line:rgba(0,0,0,.08);--accent:#0a84ff;--bot:#e9e9eb;--glass:rgba(245,245,247,.72);--red:#ff3b30}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--card:#1c1c1e;--text:#f5f5f7;--dim:#98989f;--line:rgba(255,255,255,.12);--bot:#2c2c2e;--glass:rgba(0,0,0,.65)}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:16px/1.4 -apple-system,"SF Pro Text",system-ui,sans-serif;background:var(--bg);color:var(--text);display:flex;flex-direction:column;-webkit-font-smoothing:antialiased}
+header{position:sticky;top:0;z-index:2;background:var(--glass);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid var(--line);padding:calc(10px + env(safe-area-inset-top)) 16px 10px}
+h1{font-size:17px;font-weight:600;margin:0 0 8px;text-align:center}
+nav{display:flex;gap:4px;background:var(--line);border-radius:10px;padding:2px;max-width:480px;margin:0 auto}
+nav button{flex:1;border:0;background:none;color:var(--text);font:inherit;font-size:14px;padding:6px 4px;border-radius:8px;cursor:pointer}
+nav button.on{background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.12);font-weight:600}
+.badge[hidden]{display:none}.badge{display:inline-block;min-width:18px;padding:0 5px;margin-left:4px;border-radius:9px;background:var(--red);color:#fff;font-size:12px;line-height:18px}
+main{flex:1;overflow:auto;width:100%;max-width:720px;margin:0 auto;padding:16px}
+section{display:none}section.on{display:block}
+#chat.on{display:flex;flex-direction:column;min-height:100%}
+#log{flex:1;display:flex;flex-direction:column;gap:8px;padding-bottom:12px}
+.msg{max-width:80%;padding:8px 14px;border-radius:18px;white-space:pre-wrap;word-wrap:break-word}
+.me{align-self:flex-end;background:var(--accent);color:#fff;border-bottom-right-radius:6px}
+.bot{align-self:flex-start;background:var(--bot);border-bottom-left-radius:6px}
+.empty{color:var(--dim);text-align:center;margin-top:48px}
+form{display:flex;gap:8px;align-items:center;position:sticky;bottom:0;background:var(--bg);padding:8px 0 calc(8px + env(safe-area-inset-bottom))}
+input[type=text]{flex:1;min-width:0;font:inherit;padding:10px 16px;border-radius:20px;border:1px solid var(--line);background:var(--card);color:var(--text);outline:none}
+input[type=text]:focus{border-color:var(--accent)}
+.ic{width:38px;height:38px;border-radius:19px;border:0;background:var(--card);color:var(--dim);font-size:17px;cursor:pointer;flex:none;box-shadow:0 0 0 1px var(--line)}
+.ic.on{background:var(--accent);color:#fff}.ic.rec{background:var(--red);color:#fff}
+.send{width:38px;height:38px;border-radius:19px;border:0;background:var(--accent);color:#fff;font-size:18px;cursor:pointer;flex:none}
+.card{background:var(--card);border-radius:14px;padding:16px;margin-bottom:12px;box-shadow:0 0 0 1px var(--line)}
+.card h3{margin:0 0 4px;font-size:13px;font-weight:600;color:var(--dim);text-transform:uppercase;letter-spacing:.04em}
+.draft{margin:8px 0 14px;padding:12px;border-radius:10px;background:var(--bg);white-space:pre-wrap;word-wrap:break-word}
+.btns{display:flex;gap:8px}
+.btns button{flex:1;border:0;border-radius:10px;padding:10px;font:inherit;font-weight:600;cursor:pointer}
+.ok{background:var(--accent);color:#fff}.no{background:var(--bot);color:var(--text)}
+.when{font-size:12px;color:var(--dim)}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:8px;background:var(--bot);margin:6px 4px 0 0}
+.q{font-weight:600;margin-top:4px}.a{color:var(--dim);margin-top:2px;white-space:pre-wrap;word-wrap:break-word}
+.row{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}.row:last-child{border:0}
+.row span:first-child{color:var(--dim)}
+.dot{display:inline-block;width:9px;height:9px;border-radius:5px;margin-right:6px;background:var(--red)}.dot.up{background:#30d158}
+</style></head><body>
+<header><h1>Bridle</h1>
+<nav><button data-t="chat" class="on">Chat</button><button data-t="appr">Approvals<span id="badge" class="badge" hidden></span></button><button data-t="act">Activity</button><button data-t="stat">Status</button></nav></header>
+<main>
+<section id="chat" class="on"><div id="log"><div class="empty">Ask Bridle anything.</div></div>
+<form id="f"><button type="button" class="ic" id="mic" title="Talk" hidden>&#127908;</button><button type="button" class="ic" id="spk" title="Read replies aloud">&#128266;</button>
+<input type="text" id="in" placeholder="Message" autocomplete="off" enterkeyhint="send"><button class="send" aria-label="Send">&#8593;</button></form></section>
+<section id="appr"></section><section id="act"></section><section id="stat"></section>
+</main>
+<script>
+const TOKEN="__TOKEN__", $=s=>document.querySelector(s);
+function el(tag,cls,text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+async function api(path,body){
+  const r=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-CSRF":TOKEN},body:JSON.stringify(body)});
+  return r.json();
+}
+// tabs
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("nav button,section").forEach(x=>x.classList.remove("on"));
+  b.classList.add("on");$("#"+b.dataset.t).classList.add("on");refresh();
+});
+// chat
+let speak=false;
+function add(cls,text){const l=$("#log");l.querySelector(".empty")?.remove();const m=el("div","msg "+cls,text);l.append(m);m.scrollIntoView({block:"end"});return m}
+function say(t){if(speak&&window.speechSynthesis){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(t))}}
+async function send(text){
+  text=text.trim();if(!text)return;$("#in").value="";add("me",text);const wait=add("bot","…");
+  try{const r=await api("/api/chat",{text});wait.textContent=r.reply||r.error||"(no reply)";say(wait.textContent)}
+  catch(e){wait.textContent="Couldn't reach Bridle."}
+  refresh();
+}
+$("#f").onsubmit=e=>{e.preventDefault();send($("#in").value)};
+$("#spk").onclick=()=>{speak=!speak;$("#spk").classList.toggle("on",speak);if(!speak&&window.speechSynthesis)speechSynthesis.cancel()};
+// voice: on-device where the browser offers it; hidden when it doesn't
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(SR){
+  const mic=$("#mic"),rec=new SR();mic.hidden=false;rec.interimResults=true;rec.continuous=false;rec.lang=navigator.language||"en-US";
+  let live=false;
+  rec.onresult=e=>{$("#in").value=[...e.results].map(r=>r[0].transcript).join("")};
+  rec.onend=()=>{live=false;mic.classList.remove("rec");if($("#in").value.trim())send($("#in").value)};
+  rec.onerror=()=>{live=false;mic.classList.remove("rec")};
+  mic.onclick=()=>{if(live){rec.stop();return}try{rec.start();live=true;mic.classList.add("rec")}catch(e){}};
+}
+// approvals
+const ago=t=>new Date(t*1000).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+async function approvals(){
+  const items=await api("/api/pending"),box=$("#appr"),b=$("#badge");
+  b.hidden=!items.length;b.textContent=items.length;box.replaceChildren();
+  if(!items.length)box.append(el("div","empty","Nothing is waiting for you."));
+  for(const it of items){
+    const c=el("div","card");c.append(el("h3",null,it.tool.replaceAll("_"," ")+(it.to?" to "+it.to:"")));
+    const a=it.args,text=a.text||a.body;
+    c.append(el("div","draft",text!=null?String(text):JSON.stringify(a,null,2)));
+    const btns=el("div","btns"),yes=el("button","ok","Approve"),no=el("button","no","Don't Send");
+    const decide=d=>async()=>{yes.disabled=no.disabled=true;await api("/api/decide",{conv:it.conv,decision:d});approvals()};
+    yes.onclick=decide("yes");no.onclick=decide("no");btns.append(yes,no);c.append(btns);box.append(c);
+  }
+}
+async function activity(){
+  const box=$("#act");box.replaceChildren();const rows=await api("/api/activity");
+  if(!rows.length)box.append(el("div","empty","No requests yet."));
+  for(const r of rows){
+    const c=el("div","card");c.append(el("div","when",ago(r.at)+" · "+r.channel));
+    c.append(el("div","q",r.ask),el("div","a",r.reply));
+    c.append(el("span","tag","route: "+r.route));
+    for(const t of new Set(r.tools))c.append(el("span","tag",t));
+    box.append(c);
+  }
+}
+async function status(){
+  const s=await api("/api/status"),c=el("div","card");
+  const row=(k,v)=>{const r=el("div","row");r.append(el("span",null,k),el("span",null,v));c.append(r);return r};
+  const m=row("Model",s.model||"(not set)");
+  const u=row("Server",s.base_url);u.lastChild.prepend(el("i","dot"+(s.up?" up":"")));u.lastChild.append(s.up?" responding":" not responding");
+  row("Scheduled jobs",s.jobs==null?"n/a":s.jobs);row("Memories",s.memories==null?"n/a":s.memories);
+  $("#stat").replaceChildren(c);
+}
+function refresh(){const t=document.querySelector("nav .on").dataset.t;({appr:approvals,act:activity,stat:status}[t]||approvals)()}
+setInterval(()=>{if(!document.hidden)approvals()},5000);approvals();
+</script></body></html>

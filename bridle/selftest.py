@@ -88,6 +88,7 @@ def run():
     from bridle import judge; judge.selftest()
     from bridle import repair; repair.selftest()
     from bridle import setup; setup.selftest()
+    from bridle.channels import web; web.selftest()
     print("bridle selftest: ok")
 
 if __name__ == "__main__":
