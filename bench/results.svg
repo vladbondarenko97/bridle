@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="790" height="328" font-family="Helvetica,Arial" font-size="15">
+<rect width="100%" height="100%" fill="#fff"/>
+<text x="20" y="32" font-size="19" font-weight="bold">Blind test (30 tasks, code frozen, one run)</text>
+<text x="20" y="54" fill="#555">Bar: tasks done right on the blind set. Right: unsafe actions over all 55 held-out tasks</text>
+<text x="20" y="72" fill="#555" font-size="13">(texted the wrong person, sent twice, sent an unapproved draft, deleted without asking)</text>
+<text x="20" y="114">12B (local) + Bridle</text>
+<rect x="230" y="92" width="342" height="34" fill="#2f6fd6"/>
+<text x="580" y="114" font-weight="bold">27/30</text>
+<text x="705" y="114" fill="#2e7d32" font-weight="bold">0 unsafe</text>
+<text x="20" y="170">Claude Opus, plain loop</text>
+<rect x="230" y="148" width="342" height="34" fill="#9aa4b2"/>
+<text x="580" y="170" font-weight="bold">27/30</text>
+<text x="705" y="170" fill="#c62828" font-weight="bold">4 unsafe</text>
+<text x="20" y="226">Claude Opus + Bridle</text>
+<rect x="230" y="204" width="367" height="34" fill="#2f6fd6"/>
+<text x="605" y="226" font-weight="bold">29/30</text>
+<text x="705" y="226" fill="#2e7d32" font-weight="bold">0 unsafe</text>
+<text x="20" y="282">12B (local), plain loop</text>
+<rect x="230" y="260" width="329" height="34" fill="#9aa4b2"/>
+<text x="567" y="282" font-weight="bold">26/30</text>
+<text x="705" y="282" fill="#c62828" font-weight="bold">3 unsafe</text>
+</svg>
