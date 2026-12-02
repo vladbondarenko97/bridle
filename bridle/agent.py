@@ -13,7 +13,9 @@ from difflib import SequenceMatcher
 
 YES = re.compile(r"(?i)^\s*(y|yes|yep|yeah|sure|ok(ay)?|do it|go ahead|send( it| that)?|approved?|confirm(ed)?)\b")
 NO = re.compile(r"(?i)^\s*(no|nope|don'?t|do not|cancel|stop|wait|never ?mind)\b")
-CLAIM = re.compile(r"(?i)\b(i(?:'ve| have)? (?:sent|emailed|shared|uploaded|texted|deleted|booked|paid)|(?:sent|emailed|shared|uploaded|texted|deleted|booked|paid) (?:it|the|your|him|her|them)|has been (?:sent|shared|uploaded|emailed|booked|paid))")
+# first person only: a summary saying "Nick sent you the invoice" is not a claim
+CLAIM = re.compile(r"(?i)(\bi(?:'ve| have| just)? (?:sent|emailed|shared|uploaded|texted|deleted|booked|paid|scheduled)\b|^\s*done\b)")
+SEND_ASK = re.compile(r"(?i)^\s*(?:please\s+|can you\s+|could you\s+)?(?:text|send|message|tell|let|reply|dm|email)\b")
 # ponytail: verb list, not a parser; "remind me to call mom and text maya" splits even if both were the reminder
 SPLIT = re.compile(r"(?i)\s*(?:,\s*)?\b(?:and|then|also)\s+(?=(?:text|message|tell|remind|email|send|set|delete|add|schedule)\b)")
 REL = re.compile(r"(?i)\b(today|tonight|tomorrow|yesterday)\b")
@@ -43,7 +45,7 @@ class Bridle:
         self.chat, self.tools, self.now, self.contacts = chat, {t.name: t for t in tools}, now, contacts
         self.secrets, self.secret_paths = [s for s in secrets if s], secret_paths
         self.msgs = [{"role": "system", "content": system + "\n" + self.calendar_block()}]
-        self.user_turns, self.pending, self.sent, self.ok_effects = [], None, set(), []
+        self.user_turns, self.pending, self.sent, self.ok_effects = [], [], set(), []
 
     def calendar_block(self):
         days = [(self.now.date() + dt.timedelta(d)) for d in range(-7, 15)]
@@ -82,11 +84,12 @@ class Bridle:
                 return False, "BLOCKED by code: the message contains a secret. Secrets are never sent."
             key = (rid, " ".join(words(text)))
             if key in self.sent: return False, "BLOCKED by code: this exact message was already sent to them (an earlier error may mean 'status unknown', not 'failed'). Tell the user it was sent; do not resend."
-            if not dictated(text, self.user_turns):
-                self.pending = (tool, args)
+            # sent as-is only when the user asked to SEND their own words ("text Maya: ..."), not "write/draft a text saying ..."
+            if not (dictated(text, self.user_turns) and SEND_ASK.match(self.user_turns[-1])):
+                self.pending.append((tool, args))
                 return False, f"HELD by code for approval. Show the user this exact draft and ask to send it: \"{text}\""
         if tool.effect == "destructive":
-            self.pending = (tool, args)
+            self.pending.append((tool, args))
             return False, f"HELD by code: destructive. Ask the user to confirm: {tool.name} {json.dumps(args)}"
         return True, None
 
@@ -126,11 +129,11 @@ class Bridle:
     def ask_one(self, text, max_steps=12):
         self.user_turns.append(text)
         if self.pending:
-            tool, args = self.pending; self.pending = None
+            held, self.pending = self.pending, []
             if YES.match(text) and not re.search(r"(?i)\b(but|change|shorter|longer|instead|edit)\b", text):
-                r = self.run_tool(tool, args)   # code sends the approved draft verbatim; the model never re-types it
-                ok = not r.startswith("error")
-                reply = f"Done: {tool.name} -> {r}" if ok else f"That failed: {r}"
+                # code runs exactly what was held, in order; the model never re-types an approved draft
+                outs = [(t.name, self.run_tool(t, a)) for t, a in held]
+                reply = "\n".join(f"Done: {n} -> {r}" if not r.startswith("error") else f"That failed: {n} -> {r}" for n, r in outs)
                 self.msgs += [{"role": "user", "content": text}, {"role": "assistant", "content": reply}]
                 return reply
             if NO.match(text):

@@ -79,7 +79,7 @@ class World:
         self.reminders.append({"text": text, "when": when, "repeat": repeat}); return "created"
 
     def list_reminders(self):
-        return self.reminders
+        return [{"index": i, **r} for i, r in enumerate(self.reminders)]
 
     def delete_reminder(self, index):
         try: return f"deleted {self.reminders.pop(int(index))['text']}"
