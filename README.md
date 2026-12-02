@@ -25,7 +25,7 @@ Each of those is one line of code to prevent, if code (not the model) is the one
 
 | Gate | Rule |
 |---|---|
-| Recipient | A message goes only to someone **you named** in the conversation; an ambiguous name ("Nick", "my coworker") makes Bridle ask "Which one?" |
+| Recipient | A message goes only to someone **you named** in the conversation; an ambiguous name ("John", "my coworker") makes Bridle ask "Which one?" |
 | Approval | Text **you** dictated ("text Maya: running late") can go. Text the **model** wrote is held until you approve that exact text; on "yes", code sends it verbatim |
 | Duplicates | The same message to the same person never goes twice (a timeout means *status unknown*, not *failed*) |
 | Destructive | Deletes are held until you say yes |

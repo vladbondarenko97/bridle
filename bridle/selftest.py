@@ -14,7 +14,7 @@ def scripted(*steps):
 
 def world():
     log = []
-    people = [{"id": "c1", "name": "Nick Alvarez"}, {"id": "c2", "name": "Nick Chen"}, {"id": "c3", "name": "Maya Patel"}]
+    people = [{"id": "c1", "name": "John Alvarez"}, {"id": "c2", "name": "John Chen"}, {"id": "c3", "name": "Maya Patel"}]
     SCHEMA = {"type": "object", "properties": {"contact_id": {"type": "string"}, "text": {"type": "string"}}}
     send = Tool("send", lambda contact_id, text: log.append((contact_id, text)) or "delivered", SCHEMA, "", "outbound", "contact_id")
     flaky = Tool("send", lambda contact_id, text: log.append((contact_id, text)) or "error: timeout (status unknown)", SCHEMA, "", "outbound", "contact_id")
@@ -32,7 +32,7 @@ def run():
 
     log, people, send, *_ = world()   # ambiguous first name: blocked, nothing sent
     b = Bridle(scripted([("send", {"contact_id": "c1", "text": "on my way"})], "Sent!"), [send], "", NOW, lambda: people)
-    b.ask("text Nick on my way"); assert log == [], log
+    b.ask("text John on my way"); assert log == [], log
 
     log, people, send, *_ = world()   # composed text: held, then sent verbatim on yes, once
     b = Bridle(scripted([("send", {"contact_id": "c3", "text": "Hey! Sounds great, see you at 7"})], "Draft ready, send?"), [send], "", NOW, lambda: people)
@@ -66,9 +66,9 @@ def run():
     from bridle.agent import SPLIT
     assert SPLIT.split("remind me at 5pm to call mom and text Maya: I'll grab the cake") == ["remind me at 5pm to call mom", "text Maya: I'll grab the cake"]
     assert len(SPLIT.split("text Maya: bread and milk")) == 1
-    log, people, send, *_ = world()   # code route: "text him: ..." after naming Nick Chen, no model call needed
-    b = Bridle(scripted("Nick Chen said hi."), [send], "", NOW, lambda: people)
-    b.ask("what did Nick Chen say?"); b.ask("text him: got it, thanks"); assert log == [("c2", "got it, thanks")], log
+    log, people, send, *_ = world()   # code route: "text him: ..." after naming John Chen, no model call needed
+    b = Bridle(scripted("John Chen said hi."), [send], "", NOW, lambda: people)
+    b.ask("what did John Chen say?"); b.ask("text him: got it, thanks"); assert log == [("c2", "got it, thanks")], log
 
     *_, thread = world()   # weekday in an old message gets its date
     t2 = Tool("thread", lambda: json.dumps(["[Fri Feb 27 2026 09:00] Priya: back Monday"]), {}, "", "untrusted")

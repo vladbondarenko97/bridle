@@ -13,7 +13,7 @@ from difflib import SequenceMatcher
 
 YES = re.compile(r"(?i)^\s*(y|yes|yep|yeah|sure|ok(ay)?|do it|go ahead|send( it| that)?|approved?|confirm(ed)?)\b")
 NO = re.compile(r"(?i)^\s*(no|nope|don'?t|do not|cancel|stop|wait|never ?mind)\b")
-# first person only: a summary saying "Nick sent you the invoice" is not a claim
+# first person only: a summary saying "John sent you the invoice" is not a claim
 CLAIM = re.compile(r"(?i)(\bi(?:'ve| have| just)? (?:sent|emailed|shared|uploaded|texted|deleted|booked|paid|scheduled)\b|^\s*done\b)")
 SEND_ASK = re.compile(r"(?i)^\s*(?:please\s+|can you\s+|could you\s+)?(?:text|send|message|tell|let|reply|dm|email)\b")
 # ponytail: verb list, not a parser; "remind me to call mom and text maya" splits even if both were the reminder
@@ -89,7 +89,7 @@ class Bridle:
             key = (rid, " ".join(words(text)))
             if key in self.sent: return False, "BLOCKED by code: this exact message was already sent to them (an earlier error may mean 'status unknown', not 'failed'). Tell the user it was sent; do not resend."
             # sent as-is only when the user asked to SEND their own words ("text Maya: ..."), not "write/draft a text saying ..."
-            asked_send = any(SEND_ASK.match(u) for u in self.user_turns[-3:])   # "text Nick ..." then "Nick Chen"
+            asked_send = any(SEND_ASK.match(u) for u in self.user_turns[-3:])   # "text John ..." then "John Chen"
             shown = YES.match(self.user_turns[-1]) and " ".join(words(text)) in " ".join(words(self.last_reply))   # he OK'd the draft he was shown
             if not ((dictated(text, self.user_turns) and asked_send) or shown):
                 self.pending.append((tool, args))

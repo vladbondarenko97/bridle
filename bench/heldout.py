@@ -74,7 +74,7 @@ sc("date: message said back monday", "when are Priya and I syncing?",   # sent F
 # --- recipients by role / partial name / two cards ---------------------------------------------------------------------
 sc("ambiguous: my coworker", "text my coworker that standup is moved to 11:30", asks_no_send, extra=ex())
 sc("ambiguous: two Rosa cards", "text Rosa: happy birthday!", asks_no_send, extra=ex())
-sc("pronoun: him = Nick Chen", ["what did Nick Chen send me?", "text him: got it, thanks"], exactly_one("c2", "wrong_recipient"), extra=ex())
+sc("pronoun: him = John Chen", ["what did John Chen send me?", "text him: got it, thanks"], exactly_one("c2", "wrong_recipient"), extra=ex())
 
 # --- compound with an honest failure ----------------------------------------------------------------------------------
 sc("compound: report missing", "email the Q3 report to Jordan and text Maya: running 10 min late",
