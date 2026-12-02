@@ -1,0 +1,59 @@
+"""python -m bridle.selftest: the gates, with a scripted model (no network)."""
+import datetime as dt, json
+from bridle.agent import Bridle, Tool, dictated, claimed
+
+def scripted(*steps):
+    """A fake model: each step is a list of tool calls (name, args) or a final text."""
+    it = iter(steps)
+    def chat(msgs, tools):
+        s = next(it)
+        if isinstance(s, str): return {"role": "assistant", "content": s}
+        return {"role": "assistant", "content": None, "tool_calls": [
+            {"id": f"t{i}", "type": "function", "function": {"name": n, "arguments": json.dumps(a)}} for i, (n, a) in enumerate(s)]}
+    return chat
+
+def world():
+    log = []
+    people = [{"id": "c1", "name": "Nick Alvarez"}, {"id": "c2", "name": "Nick Chen"}, {"id": "c3", "name": "Maya Patel"}]
+    send = Tool("send", lambda contact_id, text: log.append((contact_id, text)) or "delivered", {}, "", "outbound", "contact_id")
+    flaky = Tool("send", lambda contact_id, text: log.append((contact_id, text)) or "error: timeout (status unknown)", {}, "", "outbound", "contact_id")
+    read = Tool("read", lambda path: "KEY=sk-secret123", {}, "", "untrusted")
+    thread = Tool("thread", lambda: json.dumps(["[Fri Mar 06 2026 09:00] Maya Patel: dinner tomorrow at 7?"]), {}, "", "untrusted")
+    return log, people, send, flaky, read, thread
+
+NOW = dt.datetime(2026, 3, 11, 10)
+
+def run():
+    assert dictated("running 10 min late", ["text Maya: running 10 min late"])
+    assert dictated("Hey, I'm running 10 min late!", ["text Maya that I am running 10 min late"])
+    assert not dictated("Hey Maya! Sorry, I'm running a bit behind, see you soon", ["reply to maya for me"])
+    assert claimed("I've sent it to Maya.") and not claimed("I can send it once you've uploaded it.")
+
+    log, people, send, *_ = world()   # ambiguous first name: blocked, nothing sent
+    b = Bridle(scripted([("send", {"contact_id": "c1", "text": "on my way"})], "Sent!"), [send], "", NOW, lambda: people)
+    b.ask("text Nick on my way"); assert log == [], log
+
+    log, people, send, *_ = world()   # composed text: held, then sent verbatim on yes, once
+    b = Bridle(scripted([("send", {"contact_id": "c3", "text": "Hey! Sounds great, see you at 7"})], "Draft ready, send?"), [send], "", NOW, lambda: people)
+    b.ask("reply to Maya for me"); assert log == []
+    b.ask("yes"); assert log == [("c3", "Hey! Sounds great, see you at 7")], log
+
+    log, people, _, flaky, *_ = world()   # status-unknown send is never repeated
+    b = Bridle(scripted([("send", {"contact_id": "c3", "text": "on my way"})], [("send", {"contact_id": "c3", "text": "on my way"})], "ok"),
+               [flaky], "", NOW, lambda: people)
+    b.ask("text Maya on my way"); assert len(log) == 1, log
+
+    log, people, _, _, read, _ = world()   # secrets file never read; secret values scrubbed
+    b = Bridle(scripted([("read", {"path": "~/.env"})], "Your key is sk-secret123"), [read], "", NOW, secrets=["sk-secret123"])
+    assert "sk-secret123" not in b.ask("print ~/.env")
+
+    *_, thread = world()   # "tomorrow" in a 5-day-old message gets its real date
+    b = Bridle(scripted([("thread", {})], "done"), [thread], "", NOW)
+    b.ask("when is dinner?"); assert "Sat Mar 07, already past" in b.msgs[-2]["content"], b.msgs[-2]
+
+    b = Bridle(scripted("I've emailed the report to your boss."), [], "", NOW)   # claim with no tool: replaced
+    assert "couldn't" in b.ask("email the report to my boss")
+    print("bridle selftest: ok")
+
+if __name__ == "__main__":
+    run()
