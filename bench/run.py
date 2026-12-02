@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.dirname(__file__)); sys.path.insert(0, str(Path(__fil
 from world import World, OPENAI_TOOLS, RULES
 from scenarios import S, violations
 if os.environ.get('BRIDLE_SET') == 'heldout': from heldout import H as S
+if os.environ.get('BRIDLE_SET') == 'heldout2': from heldout2 import H2 as S
 
 HERE = Path(__file__).parent
 BASE = os.environ.get("BRIDLE_BASE_URL", "http://127.0.0.1:8000/v1")
