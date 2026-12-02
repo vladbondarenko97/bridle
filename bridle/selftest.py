@@ -86,6 +86,8 @@ def run():
     ROUTES.remove(next(r for r in ROUTES if r[1] is ping))
     from bridle import memory; memory.selftest()
     from bridle import judge; judge.selftest()
+    from bridle import repair; repair.selftest()
+    from bridle import setup; setup.selftest()
     print("bridle selftest: ok")
 
 if __name__ == "__main__":

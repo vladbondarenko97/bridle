@@ -1,4 +1,5 @@
 """bridle chat  [--mcp "cmd args"]...   talk to any model, with any MCP servers' tools, inside Bridle's gates
+bridle setup | doctor | up | install | uninstall | status | restart | logs   (run it on this Mac)
 bridle bench [plain|bridle|claude-code] [scenario names...]   (from a clone of the repo)
 
 Model: BRIDLE_BASE_URL (default http://127.0.0.1:11434/v1, Ollama), BRIDLE_MODEL, BRIDLE_API_KEY.
@@ -44,6 +45,12 @@ def main():
     c.set_defaults(fn=chat)
     s = sub.add_parser("bench"); s.add_argument("rest", nargs=argparse.REMAINDER); s.set_defaults(fn=bench)
     sub.add_parser("selftest").set_defaults(fn=lambda a: __import__("bridle.selftest").selftest.run())
+    from bridle import setup as su
+    t = sub.add_parser("setup", help="first-run wizard"); t.add_argument("--yes", action="store_true"); t.add_argument("--force", action="store_true")
+    t.add_argument("--model", default=""); t.add_argument("--handle", default=""); t.add_argument("--chat", default=""); t.set_defaults(fn=su.setup)
+    for name, fn, h in [("doctor", su.doctor, "check this Mac (changes nothing)"), ("up", su.up, "run in the foreground"), ("install", su.install, "run at login"),
+                        ("uninstall", su.uninstall, ""), ("status", su.status, ""), ("restart", su.restart, ""), ("logs", su.logs, "")]:
+        sub.add_parser(name, help=h).set_defaults(fn=fn)
     a = p.parse_args(); a.fn(a)
 
 if __name__ == "__main__":
