@@ -43,9 +43,10 @@ def dictated(text, user_turns):
     return bool(content) and sum(w in set(said) for w in content) / len(content) >= 0.85 and len(content) <= len(said) + 2
 
 class Bridle:
-    def __init__(self, chat, tools, system, now, contacts=None, secrets=(), secret_paths=(r"(^|/)\.env\b", r"\.ssh/", r"keychain")):
-        """chat(messages, tools) -> OpenAI-style message. contacts() -> [{id, name}] for recipient checks."""
-        self.chat, self.tools, self.now, self.contacts = chat, {t.name: t for t in tools}, now, contacts
+    def __init__(self, chat, tools, system, now, contacts=None, secrets=(), secret_paths=(r"(^|/)\.env\b", r"\.ssh/", r"keychain"), clock=None):
+        """chat(messages, tools) -> OpenAI-style message. contacts() -> [{id, name}] for recipient checks.
+        clock() -> now: when given, each user turn carries the time, so the system prompt never changes (prefix cache)."""
+        self.chat, self.tools, self.now, self.contacts, self.clock = chat, {t.name: t for t in tools}, now, contacts, clock
         self.secrets, self.secret_paths = [s for s in secrets if s], secret_paths
         self.msgs = [{"role": "system", "content": system + "\n" + self.calendar_block()}]
         self.user_turns, self.pending, self.sent, self.ok_effects = [], [], set(), []
@@ -169,7 +170,8 @@ class Bridle:
             if NO.match(text):
                 self.msgs += [{"role": "user", "content": text}, {"role": "assistant", "content": "OK, not doing it."}]
                 return "OK, not doing it."
-        self.msgs.append({"role": "user", "content": text})
+        if self.clock: self.now = self.clock()
+        self.msgs.append({"role": "user", "content": text + (f"\n\n(now: {self.now:%a %b %d %Y %H:%M})" if self.clock else "")})
         before = len(self.ok_effects)
         for _ in range(max_steps):
             m = self.chat(self.msgs, [{"type": "function", "function": {"name": t.name, "description": t.desc, "parameters": t.schema}}
