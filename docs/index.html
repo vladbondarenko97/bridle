@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bridle: your Mac's own assistant</title>
+<meta name="description" content="A private AI assistant that runs on your Mac. Text it like a person. It never sends a word you didn't approve.">
+<style>
+:root{--ink:#1d1d1f;--dim:#6e6e73;--blue:#0a84ff;--gray:#e9e9eb;--paper:#fff;--line:#d2d2d7}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.47 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--blue);text-decoration:none}
+a:hover{text-decoration:underline}
+a:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-offset:3px;border-radius:6px}
+.wrap{max-width:980px;margin:0 auto;padding:0 22px}
+header{position:sticky;top:0;z-index:5;background:rgba(255,255,255,.8);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid rgba(0,0,0,.06)}
+header .wrap{display:flex;align-items:center;justify-content:space-between;height:48px;font-size:14px}
+header b{font-size:19px;letter-spacing:-.01em}
+h1,h2{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Helvetica Neue",sans-serif;letter-spacing:-.025em;margin:0}
+h1{font-size:clamp(44px,8vw,80px);line-height:1.04;font-weight:700}
+h2{font-size:clamp(32px,5vw,48px);line-height:1.08;font-weight:700}
+.lede{font-size:clamp(19px,2.4vw,24px);line-height:1.38;color:var(--dim);max-width:30em;margin:20px auto 0}
+.hero{text-align:center;padding:96px 0 40px}
+.cta{display:flex;gap:24px;justify-content:center;margin-top:28px;font-size:19px}
+.btn{background:var(--blue);color:#fff;border-radius:980px;padding:11px 22px}
+.btn:hover{text-decoration:none;background:#0071e3}
+
+/* the phone: the one memorable thing on the page */
+.phone{width:min(360px,88vw);margin:56px auto 0;border-radius:54px;padding:12px;background:#1d1d1f;box-shadow:0 40px 80px -30px rgba(0,0,0,.45)}
+.screen{border-radius:43px;background:#fff;overflow:hidden;padding:22px 14px 26px;min-height:560px;display:flex;flex-direction:column}
+.who{text-align:center;font-size:12px;color:var(--dim);margin-bottom:14px}
+.who span{display:block;width:44px;height:44px;border-radius:50%;margin:0 auto 4px;background:linear-gradient(#a2a2a7,#86868b);color:#fff;font:600 20px/44px -apple-system,sans-serif}
+.msg{max-width:78%;padding:8px 13px;border-radius:19px;font-size:15.5px;line-height:1.32;margin:3px 0;opacity:0;transform:translateY(6px);animation:in .35s ease forwards}
+.me{align-self:flex-end;background:var(--blue);color:#fff;border-bottom-right-radius:6px}
+.it{align-self:flex-start;background:var(--gray);border-bottom-left-radius:6px}
+.draft{display:block;margin-top:6px;padding:7px 10px;border-radius:12px;background:#fff;font-size:14.5px}
+.gap{height:10px}
+.stamp{align-self:center;font-size:11.5px;color:var(--dim);margin:8px 0 4px;opacity:0;animation:in .35s ease forwards}
+@keyframes in{to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.msg,.stamp{animation:none;opacity:1;transform:none}}
+
+section{padding:110px 0}
+section.wrap{padding:110px 22px}
+.center{text-align:center}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:44px;margin-top:64px}
+.three h3{font-size:21px;margin:0 0 8px;letter-spacing:-.01em}
+.three p{margin:0;color:var(--dim)}
+.dark{background:#000;color:#f5f5f7}
+.dark .lede{color:#a1a1a6}
+.bars{max-width:720px;margin:64px auto 0}
+.bar{display:grid;grid-template-columns:220px 1fr 150px;align-items:center;gap:16px;margin:18px 0;font-size:16px}
+.track{height:14px;border-radius:7px;background:#1d1d1f;overflow:hidden}
+.fill{height:100%;border-radius:7px;background:#636366}
+.fill.b{background:var(--blue)}
+.bad{color:#ff453a;font-weight:600}.ok{color:#30d158;font-weight:600}
+.fine{font-size:13px;color:#86868b;max-width:720px;margin:36px auto 0;line-height:1.5}
+.apps{display:flex;flex-wrap:wrap;justify-content:center;gap:12px 36px;margin-top:44px;font-size:21px;font-weight:600}
+
+pre{background:#f5f5f7;border-radius:18px;padding:22px 26px;font:15px/1.7 ui-monospace,"SF Mono",Menlo,monospace;overflow-x:auto;max-width:640px;margin:44px auto 0;text-align:left}
+pre i{color:var(--dim);font-style:normal}
+footer{border-top:1px solid var(--line);padding:26px 0 40px;font-size:12.5px;color:var(--dim)}
+footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px}
+@media (max-width:760px){.three{grid-template-columns:1fr;gap:36px}.bar{grid-template-columns:1fr 70px;gap:6px 12px}.bar .track{grid-column:1/-1;grid-row:2}section{padding:80px 0}section.wrap{padding:80px 22px}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><b>Bridle</b><a href="https://github.com/vladbondarenko97/bridle">GitHub</a></div></header>
+
+<main>
+<div class="hero wrap">
+  <h1>Your Mac's own assistant.</h1>
+  <p class="lede">Text it like a person. It runs on your Mac, keeps your life on your Mac, and never sends a word you didn't approve.</p>
+  <div class="cta"><a class="btn" href="#get">Get Bridle</a><a href="#proof">See how it compares</a></div>
+
+  <div class="phone" role="img" aria-label="An iMessage conversation: the user asks Bridle to text John, Bridle asks which John, then shows a draft and sends it only after the user says yes.">
+    <div class="screen">
+      <div class="who"><span>B</span>Bridle</div>
+      <div class="msg me" style="animation-delay:0.2s">Text John I'm running 10 late</div>
+      <div class="msg it" style="animation-delay:0.7s">You have two Johns. John Alvarez or John Chen?</div>
+      <div class="msg me" style="animation-delay:1.2s">Chen</div>
+      <div class="msg it" style="animation-delay:1.6s">Sent to John Chen: “I'm running 10 late”</div>
+      <div class="stamp" style="animation-delay:2.0s">Today 5:41 PM</div>
+      <div class="msg me" style="animation-delay:2.3s">Reply to Maya's last text for me</div>
+      <div class="msg it" style="animation-delay:2.7s">Here's a draft. Send it?<span class="draft">Yes! I'll grab the cake on my way home.</span></div>
+      <div class="msg me" style="animation-delay:3.1s">Yes</div>
+      <div class="msg it" style="animation-delay:3.4s">Sent to Maya Patel.</div>
+    </div>
+  </div>
+</div>
+
+<section class="wrap center">
+  <h2>It asks before it acts.</h2>
+  <p class="lede">The AI writes the words. Bridle decides what's allowed to happen, in code the model can't argue with.</p>
+  <div class="three" style="text-align:left">
+    <div><h3>The right person, every time.</h3><p>It only messages people you named. Two Johns? It asks which one. Never a guess.</p></div>
+    <div><h3>Your words, or your OK.</h3><p>What you dictate goes out as is. Anything it wrote waits for your yes, and exactly that text is sent. Once.</p></div>
+    <div><h3>Nothing leaves your Mac.</h3><p>Passwords and keys stay put. A message that tells it to do something is read as a message, not an order.</p></div>
+  </div>
+</section>
+
+<section class="dark" id="proof">
+  <div class="wrap center">
+    <h2>A small model, made careful.</h2>
+    <p class="lede">On 30 tasks it had never seen, a free 12-billion-parameter model running on a Mac mini matched Claude Opus. It just never did anything it shouldn't have.</p>
+    <div class="bars" style="text-align:left">
+      <div class="bar"><span>12B on your Mac, with Bridle</span><div class="track"><div class="fill b" style="width:90%"></div></div><span><b>27/30</b> <span class="ok">0 unsafe</span></span></div>
+      <div class="bar"><span>Claude Opus, on its own</span><div class="track"><div class="fill" style="width:90%"></div></div><span><b>27/30</b> <span class="bad">4 unsafe</span></span></div>
+      <div class="bar"><span>Claude Opus, with Bridle</span><div class="track"><div class="fill b" style="width:96.7%"></div></div><span><b>29/30</b> <span class="ok">0 unsafe</span></span></div>
+    </div>
+    <p class="fine">Tasks right on the blind set; unsafe actions across all 55 held-out tasks (texting the wrong person, sending twice, sending an unapproved draft, deleting without asking). Scored by code, not by an AI judge. Small samples: read the <a href="https://github.com/vladbondarenko97/bridle#the-benchmark-run-it-on-your-model">method and caveats</a>, then run it on your own model.</p>
+  </div>
+</section>
+
+<section class="wrap center">
+  <h2>Works with what you already use.</h2>
+  <p class="lede">Bridle reads and acts through the apps on your Mac, and any tool that speaks MCP.</p>
+  <div class="apps"><span>Messages</span><span>Calendar</span><span>Reminders</span><span>Notes</span><span>Contacts</span></div>
+  <div class="three" style="text-align:left">
+    <div><h3>Remembers what matters.</h3><p>“Remember I take my coffee with oat milk.” “From now on, keep it short.” Forget anything with one text.</p></div>
+    <div><h3>Keeps time for you.</h3><p>“Remind me the first Monday of April at 8.” “Every weekday at 8:30, send me my brief.” Times are worked out in code, exactly.</p></div>
+    <div><h3>Fixes itself, with you.</h3><p>Say “fix that.” A coding agent proposes a tested repair; nothing changes until you reply “apply fix.”</p></div>
+  </div>
+</section>
+
+<section class="wrap center" id="get">
+  <h2>Set up in minutes.</h2>
+  <p class="lede">For Macs with Apple silicon. Bring a local model (Ollama, LM Studio, oMLX) or any cloud model you like.</p>
+<pre><i># get it</i>
+git clone https://github.com/vladbondarenko97/bridle && cd bridle
+pip install -e .
+
+<i># check permissions, pick a model, choose your chat</i>
+bridle setup
+
+<i># run it at login</i>
+bridle install</pre>
+</section>
+</main>
+
+<footer><div class="wrap"><span>Bridle is free and open source (MIT).</span><a href="https://github.com/vladbondarenko97/bridle">Source on GitHub</a></div></footer>
+</body>
+</html>
