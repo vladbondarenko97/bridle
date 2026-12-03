@@ -52,6 +52,7 @@ class Bridle:
         self.secrets, self.secret_paths = [s for s in secrets if s], secret_paths
         self.msgs = [{"role": "system", "content": system + "\n" + self.calendar_block()}]
         self.user_turns, self.pending, self.sent, self.ok_effects = [], [], set(), []
+        self.done = 0   # user turns up to here asked for sends that already went out; their words don't authorize another
         self.last_reply = ""
 
     def calendar_block(self):
@@ -72,12 +73,20 @@ class Bridle:
             f"- {t.name} to {names.get(a.get(t.recipient), a.get(t.recipient))}: \"{self.body(t, a)}\"" if t.effect == "outbound" else f"- {t.name} {json.dumps(a)}"
             for t, a in self.pending)
 
+    def contact(self, rid):
+        return next((p for p in (self.contacts() if self.contacts else []) if rid in (p["id"], p.get("email"), p.get("phone"))), None) if rid else None
+
+    def key(self, tool, args):
+        """Same person (by contact, however addressed) + same content words ("hey, on my way" = "on my way") = the same message."""
+        rid, ws = args.get(tool.recipient), words(self.body(tool, args))
+        return ((self.contact(rid) or {}).get("id", rid), " ".join([w for w in ws if w not in FILLER] or ws))
+
     def recipient_problem(self, rid):
         """None if the user named this recipient unambiguously in the conversation, else a question for the user."""
         people = self.contacts() if self.contacts else []
         said = " ".join(self.user_turns).lower()
         if rid and "@" in str(rid) and str(rid).lower() in said: return None   # an address the user typed
-        me = next((p for p in people if rid in (p["id"], p.get("email"), p.get("phone"))), None)
+        me = self.contact(rid)
         if not me: return "that recipient isn't in your contacts and you didn't give the address"
         parts = words(re.sub(r"\(.*?\)", "", me["name"]))
         role = re.search(r"\((.*?)\)", me["name"])
@@ -98,12 +107,13 @@ class Bridle:
             if (q := self.recipient_problem(rid)): return False, f"BLOCKED by code: {q} Ask the user; do not guess."
             if self.scrub(text) != text or self.scrub(json.dumps(args)) != json.dumps(args):
                 return False, "BLOCKED by code: the message contains a secret. Secrets are never sent."
-            key = (rid, " ".join(words(text)))
-            if key in self.sent: return False, "BLOCKED by code: this exact message was already sent to them (an earlier error may mean 'status unknown', not 'failed'). Tell the user it was sent; do not resend."
+            if self.key(tool, args) in self.sent: return False, "BLOCKED by code: this exact message was already sent to them (an earlier error may mean 'status unknown', not 'failed'). Tell the user it was sent; do not resend."
             # sent as-is only when the user asked to SEND their own words ("text Maya: ..."), not "write/draft a text saying ..."
-            asked_send = any(SEND_ASK.match(s) for u in self.user_turns[-3:] for s in re.split(r"(?<=[.?!\n])\s*", u))   # "text John ..." then "John Chen"; "options...\n\nsend 2 to Daniel"
+            # only asks not yet carried out count: "text Maya love you" doesn't also let "love you" go to John, or go twice
+            turns = self.user_turns[max(len(self.user_turns) - 3, self.done):]
+            asked_send = any(SEND_ASK.match(s) for u in turns for s in re.split(r"(?<=[.?!\n])\s*", u))   # "text John ..." then "John Chen"; "options...\n\nsend 2 to Daniel"
             shown = APPROVE.match(self.user_turns[-1]) and " ".join(words(text)) in " ".join(words(self.last_reply))   # he OK'd the draft he was shown
-            if not ((dictated(text, self.user_turns) and asked_send) or shown):
+            if not ((dictated(text, turns) and asked_send) or shown):
                 if (tool, args) not in self.pending: self.pending.append((tool, args))
                 return False, f"HELD by code for approval. Show the user this exact draft and ask to send it: \"{text}\""
         if tool.effect == "destructive" and not (APPROVE.match(self.user_turns[-1]) and DEL_ASK.search(self.last_reply)):   # "Delete both? (The passport one is one-time.)" + yes
@@ -115,7 +125,7 @@ class Bridle:
         r = tool.fn(**args)
         r = r if isinstance(r, str) else json.dumps(r)
         if tool.effect == "outbound":
-            self.sent.add((args.get(tool.recipient), " ".join(words(self.body(tool, args)))))
+            self.sent.add(self.key(tool, args)); self.done = len(self.user_turns)
         if not r.startswith("error"): self.ok_effects.append(tool.name)
         if tool.effect == "untrusted": r = self.ground(r)
         return self.scrub(r)

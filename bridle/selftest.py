@@ -118,6 +118,17 @@ def run():
     b = Bridle(scripted([("send", {"contact_id": "c3", "text": "see you at 7"}), ("send", {"contact_id": "c2", "text": "you're fired"})], "I've sent \"see you at 7\" to Maya."),
                [send], "", NOW, lambda: people)
     r = b.ask("reply to Maya, and to John Chen"); assert log == [] and "I've sent" not in r and "John Chen: \"you're fired\"" in r, r
+    log, people, send, *_ = world()   # the user's words to Maya don't authorize the same words to John Chen later
+    b = Bridle(scripted([("send", {"contact_id": "c3", "text": "love you"})], "sent", [("send", {"contact_id": "c2", "text": "love you"})], "sent"), [send], "", NOW, lambda: people)
+    b.ask("text Maya love you"); b.ask("what did John Chen say?"); assert log == [("c3", "love you")], log
+    log, people, send, *_ = world()   # one ask, one send: a filler variant, a reorder or a piece of it is not sent again
+    people[2]["phone"] = "+15550100103"
+    b = Bridle(scripted([("send", {"contact_id": "c3", "text": "running late"}), ("send", {"contact_id": "c3", "text": "hey, running late"}),
+                         ("send", {"contact_id": "c3", "text": "late running"}), ("send", {"contact_id": "c3", "text": "running"})], "ok"), [send], "", NOW, lambda: people)
+    b.ask("text Maya running late"); assert log == [("c3", "running late")], log
+    log.clear(); b = Bridle(scripted([("send", {"contact_id": "c3", "text": "running late"})], [("send", {"contact_id": "+15550100103", "text": "Running late!"})], "ok"),
+                            [send], "", NOW, lambda: people)
+    b.ask("text Maya running late"); assert log == [("c3", "running late")] and not b.pending, (log, b.pending)   # her phone number is still her
     print("bridle selftest: ok")
 
 if __name__ == "__main__":
