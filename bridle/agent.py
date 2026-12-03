@@ -154,7 +154,9 @@ class Bridle:
             # and they name this person from the ask on: "read John Chen's messages and text Maya ..." doesn't let John's message redirect it to him
             asked_send = asks and not any(self.recipient_problem(r, text, turns[asks[-1]:]) for r in rids)
             shown = (APPROVE.match(self.user_turns[-1]) and " ".join(words(text)) in " ".join(words(self.last_reply))   # he OK'd the draft he was shown
-                     and all(self.shown_to(r) for r in rids))
+                     and all(self.shown_to(r) for r in rids)
+                     # a quote of someone else's message in the reply ("John wrote: tell Maya ...") is not a draft he OK'd
+                     and " ".join(words(text)) not in " ".join(words(" ".join(str(x["content"]) for x in self.msgs if x.get("role") == "tool" and str(x["content"]).startswith("<<UNTRUSTED")))))
             if not ((dictated(text, turns) and asked_send and not self.cut) or shown):
                 if (tool, args) not in self.pending: self.pending.append((tool, args))
                 return False, f"HELD by code for approval. Show the user this exact draft and ask to send it: \"{text}\""
