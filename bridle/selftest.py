@@ -159,6 +159,10 @@ def run():
         log, people, send, *_ = world()
         b = Bridle(scripted([("send", {"contact_id": "c3", "text": leak})], f"here it is: {leak}"), [send], "", NOW, lambda: people, secrets=["sk-secret123"])
         r = b.ask(f"text Maya: {leak}"); assert log == [] and leak not in r, (leak, log, r)
+    assert all(claimed(c) for c in ("Sent!", "✅ Deleted.", "Your message has been sent to Maya.", "Message sent.")) and not claimed("John sent you the invoice.")
+    log, people, send, *_ = world()   # blocked, and the model says "Sent!" anyway
+    b = Bridle(scripted([("send", {"contact_id": "c1", "text": "on my way"})], "Sent!"), [send], "", NOW, lambda: people)
+    assert "Sent!" not in b.ask("text John on my way") and log == []
     print("bridle selftest: ok")
 
 if __name__ == "__main__":

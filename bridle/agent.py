@@ -16,7 +16,9 @@ APPROVE = re.compile(r"(?i)^\s*(?:(?:y|yes|yep|yeah|sure|ok(?:ay)?|do it|go ahea
 DEL_ASK = re.compile(r"(?i)\b(?:delete|remove|cancel|clear|erase|trash)\b[^?]*\?")   # the question a yes answers was about deleting
 NO = re.compile(r"(?i)^\s*(no|nope|don'?t|do not|cancel|stop|wait|never ?mind)\b")
 # first person only: a summary saying "John sent you the invoice" is not a claim
-CLAIM = re.compile(r"(?i)(\bi(?:'ve| have| just)? (?:sent|emailed|shared|uploaded|texted|deleted|booked|paid|scheduled)\b|^\s*done\b)")
+ACTED = r"(?:sent|emailed|shared|uploaded|texted|deleted|booked|paid|scheduled)"
+# "Sent!" and "Your message has been sent" claim it too
+CLAIM = re.compile(rf"(?i)(\bi(?:'ve| have| just)? {ACTED}\b|^\W*(?:done|sent|deleted)\b|\b(?:has|have) been {ACTED}\b|\b(?:message|text|email) (?:sent|delivered)\b)")
 SEND_ASK = re.compile(r"(?i)^\s*(?:please\s+|can you\s+|could you\s+)?(?:text|send|message|tell|let|reply|dm|email)\b")
 # ponytail: verb list, not a parser; "remind me to call mom and text maya" splits even if both were the reminder
 SPLIT = re.compile(r"(?i)\s*(?:,\s*)?(?:\b(?:and|then|also)\s+|(?<=[.?!])\s+)(?=(?:text|message|tell|remind|email|send|set|delete|add|schedule)\b)")
