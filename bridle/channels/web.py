@@ -13,8 +13,10 @@ LOCK = threading.Lock()   # Bridle holds per-conversation state and isn't thread
 def pending(rt):
     """Held actions, each with WHO it goes to: an approval you can't attribute isn't an approval."""
     names = {p["id"]: p["name"] for p in rt.contacts()} if any(t.recipient for t in rt.tools) else {}
+    # every address (a cc too) and everything sent (subject, attachments), the way the agent's gates see them
     return [{"conv": f"{ch}\t{who}", "tool": t.name, "args": a,
-             "to": names.get(a.get(t.recipient), a.get(t.recipient, "")) if t.recipient else ""}
+             "to": ", ".join(str(names.get(r, r)) for r in c.agent.rids(t, a)) if t.effect == "outbound" else "",
+             "text": c.agent.body(t, a) if t.effect == "outbound" else None}
             for (ch, who), c in list(rt.convs.items()) for t, a in c.agent.pending]
 
 def activity():
@@ -126,6 +128,10 @@ def selftest():
     rt.convs[("web", "owner")].agent.held_at -= dt.timedelta(hours=3)   # held for hours: the tap still decides
     held = json.loads(req(port, "/api/pending")[1])
     assert len(held) == 1 and held[0]["args"]["text"] == "Sounds great, see you at 7", held
+    rt.convs[("web", "owner")].agent.pending[0][1]["cc"] = "c9"   # a cc and a subject are shown, not just the main recipient and text
+    rt.convs[("web", "owner")].agent.pending[0][1]["subject"] = "re: 7"
+    shown = json.loads(req(port, "/api/pending")[1])[0]; assert shown["to"] == "Maya Patel, c9" and shown["text"] == "Sounds great, see you at 7 re: 7", shown
+    for k in ("cc", "subject"): del rt.convs[("web", "owner")].agent.pending[0][1][k]
     assert req(port, "/api/decide", {"conv": "web\tnobody", "decision": "yes"}, h)[0] == 404
     assert req(port, "/api/decide", {"conv": held[0]["conv"], "decision": "yes"}, h)[0] == 200
     assert sent == ["Sounds great, see you at 7"], sent

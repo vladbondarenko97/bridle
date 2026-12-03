@@ -92,7 +92,7 @@ async function approvals(){
   if(!items.length)box.append(el("div","empty","Nothing is waiting for you."));
   for(const it of items){
     const c=el("div","card");c.append(el("h3",null,it.tool.replaceAll("_"," ")+(it.to?" to "+it.to:"")));
-    const a=it.args,text=a.text||a.body;
+    const a=it.args,text=it.text;
     c.append(el("div","draft",text!=null?String(text):JSON.stringify(a,null,2)));
     const btns=el("div","btns"),yes=el("button","ok","Approve"),no=el("button","no","Don't Send");
     const decide=d=>async()=>{yes.disabled=no.disabled=true;await api("/api/decide",{conv:it.conv,decision:d});approvals()};
