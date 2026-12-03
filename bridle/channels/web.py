@@ -30,7 +30,8 @@ def status(rt):
     m, s = rt.cfg["model"], {}
     s["model"], s["base_url"] = m["model"], m["base_url"]
     try:
-        urllib.request.urlopen(m["base_url"].rstrip("/") + "/models", timeout=2).close(); s["up"] = True
+        key = config.secret(m.get("key", ""))   # a server that wants a key isn't "down"
+        urllib.request.urlopen(urllib.request.Request(m["base_url"].rstrip("/") + "/models", headers={"Authorization": f"Bearer {key}"} if key else {}), timeout=2).close(); s["up"] = True
     except Exception: s["up"] = False
     for k, q in (("jobs", "SELECT COUNT(*) FROM jobs WHERE enabled=1"), ("memories", "SELECT COUNT(*) FROM memory")):
         try: s[k] = store.db().execute(q).fetchone()[0]

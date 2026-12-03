@@ -153,8 +153,28 @@ def occurrences(first, rule, s, e):
         else: break
     return sorted(set(out))
 
+CAL_DB = os.path.expanduser("~/Library/Group Containers/group.com.apple.calendar/Calendar.sqlitedb")
+def events_from_db(s, e, db=None):
+    """Calendar's own occurrence cache: repeats already expanded (skipped dates too), ~20 ms instead of ~12 s of scripting.
+    None when the range is outside the cached window or the file can't be read (then scripting answers)."""
+    try:
+        con = ro(db or CAL_DB)
+        lo, hi = con.execute("SELECT min(day), max(day) FROM OccurrenceCacheDays").fetchone()
+        a, b = s.timestamp() - EPOCH, e.timestamp() - EPOCH
+        if lo is None or a < lo or b > hi + 86400: return None
+        rows = con.execute("""SELECT coalesce(oc.occurrence_start_date, oc.occurrence_date), coalesce(oc.occurrence_end_date, ci.end_date),
+                                     ci.summary, c.title, ci.UUID, ci.all_day
+                              FROM OccurrenceCache oc JOIN CalendarItem ci ON ci.ROWID = oc.event_id JOIN Calendar c ON c.ROWID = oc.calendar_id
+                              WHERE oc.next_reminder_date IS NULL AND coalesce(oc.occurrence_start_date, oc.occurrence_date) >= ?
+                                AND coalesce(oc.occurrence_start_date, oc.occurrence_date) < ? ORDER BY 1 LIMIT 60""", (a, b)).fetchall()
+    except (sqlite3.Error, OSError, TypeError): return None
+    st = lambda x: dt.datetime.fromtimestamp(x + EPOCH)
+    return [f"[{st(x):%a %b %d %Y} all day] {title} ({cal}) id={uid}" if allday else
+            f"[{st(x):%a %b %d %Y %H:%M}] {title} (until {st(y or x):%H:%M}, {cal}) id={uid}" for x, y, title, cal, uid, allday in rows]
+
 def list_events(start, end):
     s, e = dt.datetime.fromisoformat(iso(start)), dt.datetime.fromisoformat(iso(end))
+    if (fast := events_from_db(s, e)) is not None: return json.dumps(fast)
     raw = json.loads(jxa("""const C=Application('Calendar'),s=new Date(argv[0]),e=new Date(argv[1]),out=[],t=d=>d.getTime()/1000;
 for(const cal of C.calendars()){for(const ev of cal.events.whose({_and:[{startDate:{_greaterThan:s}},{startDate:{_lessThan:e}}]})()){
 out.push([t(ev.startDate()),t(ev.endDate()),ev.summary(),cal.name(),ev.uid(),ev.recurrence()||''])}}
@@ -268,6 +288,19 @@ def selftest():
         assert occurrences(D(2026, 3, 2, 9), "FREQ=WEEKLY;BYDAY=MO,WE", D(2026, 3, 9), D(2026, 3, 16)) == [D(2026, 3, 9, 9), D(2026, 3, 11, 9)]
         assert occurrences(D(2020, 12, 4, 18), "FREQ=YEARLY;INTERVAL=1", D(2026, 12, 1), D(2026, 12, 8)) == [D(2026, 12, 4, 18)]
         assert occurrences(D(2026, 3, 10, 8), "FREQ=DAILY;COUNT=3", D(2026, 3, 11), D(2026, 3, 20)) == [D(2026, 3, 11, 8), D(2026, 3, 12, 8)]
+        cal = os.path.join(d, "cal.db"); con = sqlite3.connect(cal)   # the occurrence cache: a weekly event's 2nd week, an all-day one
+        con.executescript("""CREATE TABLE OccurrenceCacheDays (calendar_id, store_id, day, count); CREATE TABLE Calendar (ROWID INTEGER PRIMARY KEY, title);
+          CREATE TABLE CalendarItem (ROWID INTEGER PRIMARY KEY, summary, end_date, UUID, all_day);
+          CREATE TABLE OccurrenceCache (day, event_id, calendar_id, store_id, occurrence_date, occurrence_start_date, occurrence_end_date, next_reminder_date);
+          INSERT INTO Calendar VALUES (1, 'Home'); INSERT INTO CalendarItem VALUES (1, 'Standup', 0, 'U1', 0), (2, 'Holiday', 0, 'U2', 1), (3, 'a reminder', 0, 'U3', 0);""")
+        t = lambda s: dt.datetime.fromisoformat(s).timestamp() - EPOCH
+        con.executemany("INSERT INTO OccurrenceCacheDays VALUES (1, 1, ?, 1)", [(t("2026-03-01"),), (t("2026-03-31"),)])
+        con.executemany("INSERT INTO OccurrenceCache VALUES (0, ?, 1, 1, ?, ?, ?, ?)", [(1, None, t("2026-03-11T09:00"), t("2026-03-11T09:15"), None),
+            (2, t("2026-03-12T00:00"), None, None, None), (3, None, t("2026-03-11T10:00"), None, t("2026-03-11T10:00")), (1, None, t("2026-03-18T09:00"), t("2026-03-18T09:15"), None)])
+        con.commit(); con.close()
+        D = dt.datetime
+        assert events_from_db(D(2026, 3, 9), D(2026, 3, 16), cal) == ["[Wed Mar 11 2026 09:00] Standup (until 09:15, Home) id=U1", "[Thu Mar 12 2026 all day] Holiday (Home) id=U2"]
+        assert events_from_db(D(2027, 1, 1), D(2027, 1, 2), cal) is None and events_from_db(D(2026, 3, 9), D(2026, 3, 16), d + "/missing.db") is None
         calls.clear()
         create_event("Lunch", "2026-03-12T12:00", "2026-03-12T13:00", "notes")
         assert calls[0][1][1] == "2026-03-12T12:00:00" and calls[0][2] == "JavaScript"

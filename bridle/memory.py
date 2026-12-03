@@ -109,10 +109,24 @@ def forget(rt, conv, m, text):
 
 @route(r"^\s*what do you (?:remember|know)(?:\s+about\s+(?P<x>.+?))?\s*\??\s*$")
 def what_remembered(rt, conv, m, text):
-    rows = find(rt, m["x"], 10) if m["x"] else [dict(r) for r in store.db().execute("SELECT * FROM memory ORDER BY kind DESC, id DESC LIMIT 30")]
+    about = (m["x"] or "").strip().lower()   # "about me" = everything, not a search for the word "me"
+    rows = find(rt, about, 10) if about not in ("", "me", "myself", "us", "the user") else [dict(r) for r in store.db().execute("SELECT * FROM memory ORDER BY kind DESC, id DESC LIMIT 30")]
     return "\n".join(f"- {r['text']}" + (" (rule)" if r["kind"] == "rule" else "") for r in rows) or "Nothing saved yet."
 
+def _check_about_me():
+    from types import SimpleNamespace as NS
+    import tempfile
+    from pathlib import Path
+    from bridle import config
+    old = config.HOME; config.HOME = Path(tempfile.mkdtemp())
+    try:
+        rt = NS(cfg={}); add(rt, "fact", "I like oat milk")
+        m = re.search(r"^\s*what do you (?:remember|know)(?:\s+about\s+(?P<x>.+?))?\s*\??\s*$", "what do you remember about me", re.I)
+        assert "oat milk" in what_remembered(rt, None, m, ""), what_remembered(rt, None, m, "")
+    finally: config.HOME = old
+
 def selftest():
+    _check_about_me()
     import tempfile, time, types
     from pathlib import Path
     from bridle.assistant import Runtime, ROUTES
