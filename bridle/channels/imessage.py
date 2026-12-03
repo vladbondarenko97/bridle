@@ -17,12 +17,17 @@ def ours(text):
     for k in [k for k, t in SENT.items() if time.time() - t > MEMORY]: del SENT[k]
     return norm(text) in SENT
 
+def e164(h):
+    """Digits with the country code: '+44 ...' as is, a bare 10-digit number is +1; emails lowercase."""
+    h = (h or "").strip()
+    if "@" in h: return h.lower()
+    d = re.sub(r"\D", "", h)
+    if not h.startswith("+") and d.startswith("00"): d = d[2:]
+    return "1" + d if len(d) == 10 and not h.startswith("+") else d
+
 def same(a, b):
-    """Two handles are one person. Full numbers when both carry a country code: by last 10 digits alone, a +44 or +7
-    number ending in the owner's 10 digits would pass as the owner's +1 number."""
-    a, b = a or "", b or ""
-    if a.startswith("+") and b.startswith("+"): return re.sub(r"\D", "", a) == re.sub(r"\D", "", b)
-    return apple.digits(a) == apple.digits(b)
+    """Two handles are one person: exact after normalizing. A +44 or +7 number ending in the owner's 10 digits is a stranger."""
+    return bool(e164(a)) and e164(a) == e164(b)
 
 def chunks(text, n=CHUNK):
     """Split at line/space boundaries so no piece passes n characters."""
@@ -114,6 +119,7 @@ def selftest():
         remember("ok what's on today?")
         add(None, 0, 1, 1, blob=b"NSString\x01\x94\x84\x01+\x09from blob\x86")
         poll(rt, str(db))
+        assert same("5550100100", "+1 (555) 010-0100") and same("A@example.com", "a@example.com") and not same("5550100100", "+445550100100") and not same("445550100100", "+15550100100")   # exact, not by suffix
         assert answers == [("imessage", "what's on today?"), ("imessage", "typed on my own Mac"), ("imessage", "from blob")], answers
         assert sent[0] == ("+1 555 0100100", "ok what's on today?") and len(sent) == 3
         n = len(answers); poll(rt, str(db)); assert len(answers) == n and store.get("imessage:last_rowid") == 8   # nothing is read twice

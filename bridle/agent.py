@@ -62,7 +62,7 @@ class Bridle:
         self.msgs = [{"role": "system", "content": system + "\n" + self.calendar_block()}]
         self.user_turns, self.pending, self.sent, self.ok_effects = [], [], set(), []
         self.done = 0   # user turns up to here asked for sends that already went out; their words don't authorize another
-        self.last_reply, self.cut, self.held_at = "", False, dt.datetime.now()
+        self.last_reply, self.cut, self.rest, self.held_at = "", False, False, dt.datetime.now()
 
     def calendar_block(self):
         days = [(self.now.date() + dt.timedelta(d)) for d in range(-7, 15)]
@@ -80,6 +80,13 @@ class Bridle:
             k = re.sub(r"[^a-z0-9]", "", v.lower()); w = min(len(k), max(8, len(k) // 2))
             if (k and any(k[i:i + w] in n for i in range(len(k) - w + 1))) or v.encode().hex() in n or base64.b64encode(v.encode()).decode().rstrip("=") in re.sub(r"\s", "", s):
                 return True
+        if self.secrets and len(s) > 20:   # a base64 run inside a longer blob: decode it (from each of the 4 alignments) and look again
+            for run in re.findall(r"[A-Za-z0-9+/_-]{20,}", s):
+                for o in range(4):
+                    r = run[o:]; r = r[:len(r) // 4 * 4]
+                    try: d = base64.b64decode(r.replace("-", "+").replace("_", "/")).decode("utf-8", "ignore")
+                    except ValueError: continue
+                    if d != s and self.leaks(d): return True
         return False
 
     def secret_path(self, v):
@@ -144,7 +151,10 @@ class Bridle:
 
     def asked_about(self, args):
         """The yes was to deleting THIS item: an id the model read is tied to its line, and that line's words are in the question.
-        ponytail: integer (positional) ids aren't tied; tools that delete by stable string id are."""
+        A positional (int) id is tied to the numbers in the question, as n or n+1 (0-based lists): "Delete reminder 2?" + yes can't delete 3.
+        ponytail: a question with no numbers at all ("Delete a and b?") can't tie an int; the reply is the only evidence."""
+        nums = {int(n) for n in re.findall(r"\d+", self.last_reply)}
+        if nums and not all(not isinstance(v, int) or isinstance(v, bool) or {v, v + 1} & nums for v in args.values()): return False
         ids = [str(v) for v in args.values() if isinstance(v, str) and v]
         if not ids: return True
         asked = set(words(self.last_reply))
@@ -171,7 +181,7 @@ class Bridle:
             asks = [i for i, u in enumerate(turns) if any(SEND_ASK.match(s) for s in re.split(r"(?<=[.?!\n])\s*", u))]   # "text John ..." then "John Chen"; "options...\n\nsend 2 to Daniel"
             # and they name this person from the ask on: "read John Chen's messages and text Maya ..." doesn't let John's message redirect it to him
             asked_send = asks and not any(self.recipient_problem(r, text, turns[asks[-1]:]) for r in rids)
-            shown = (APPROVE.match(self.user_turns[-1]) and " ".join(words(text)) in " ".join(words(self.last_reply))   # he OK'd the draft he was shown
+            shown = (not self.rest and APPROVE.match(self.user_turns[-1]) and " ".join(words(text)) in " ".join(words(self.last_reply))   # he OK'd the draft he was shown
                      and all(self.shown_to(r) for r in rids)
                      # a quote of someone else's message in the reply ("John wrote: tell Maya ...") is not a draft he OK'd
                      and " ".join(words(text)) not in self.quoted())
@@ -182,7 +192,7 @@ class Bridle:
         said = re.sub(r"(?i)\b(?:the\s+)?user(?:'s)?\b|\b(?:is|are|was|has|have|their|they|he|she|his|her|named?|likes?|prefers?)\b", " ", " ".join(map(str, args.values())))
         if tool.effect == "remember" and not dictated(said, self.user_turns[-3:]):
             return False, "BLOCKED by code: only what the user said themselves is saved to memory."   # an injected message can't plant a "fact"
-        if tool.effect == "destructive" and not (APPROVE.match(self.user_turns[-1]) and any(" ".join(words(q.group())) not in self.quoted() for q in DEL_ASK.finditer(self.last_reply))
+        if tool.effect == "destructive" and not (not self.rest and APPROVE.match(self.user_turns[-1]) and any(" ".join(words(q.group())) not in self.quoted() for q in DEL_ASK.finditer(self.last_reply))
                                                  and self.asked_about(args)):   # "Delete both? (The passport one is one-time.)" + yes, and only those
             if (tool, args) not in self.pending: self.pending.append((tool, args))
             return False, f"HELD by code: destructive. Ask the user to confirm: {tool.name} {json.dumps(args)}"
@@ -226,8 +236,9 @@ class Bridle:
             # "text Maya: I'll cancel the order and delete my account" may split mid-message: when the next part is a delete,
             # the send before it is shown first. "text Daniel on my way and remind me at 6" is a normal compound and goes.
             self.cut = i < len(parts) - 1 and bool(re.match(r"(?i)\s*delete\b", parts[i + 1]))
+            self.rest = i > 0   # a remainder ("... and delete it") is a fresh command, never the yes to an earlier question
             replies.append(self.ask_one(p, max_steps, approve))
-        self.cut = False
+        self.cut = self.rest = False
         reply = "\n\n".join(r for r in replies if r)
         if self.pending:
             if (h := self.held()) not in reply: reply += "\n\n" + h

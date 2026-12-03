@@ -218,6 +218,20 @@ def run():
     log, _, send, *_ = world()   # an ordinary compound: the text goes, the reminder part is separate
     b = Bridle(scripted([("send", {"contact_id": "c1", "text": "I'm on my way"})], "sent", "ok"), [send], "", NOW, lambda: [{"id": "c1", "name": "Daniel Okafor"}])
     b.ask("text Daniel I'm on my way and remind me at 6pm to grab milk"); assert log == [("c1", "I'm on my way")], log
+    items = ["a", "b", "c", "d"]   # a yes to "delete reminder 2" can't delete item 3 (positional ids are tied to the question)
+    dele = Tool("del", lambda index: items.pop(index), {}, "", "destructive")
+    b = Bridle(scripted("Delete reminder 2?", [("del", {"index": 3})], "done"), [dele], "", NOW)
+    b.ask("delete reminder 2"); b.ask("yes"); assert items == ["a", "b", "c", "d"], items
+    b = Bridle(scripted("Delete reminder 2?", [("del", {"index": 2})], "done"), [dele], "", NOW)
+    b.ask("delete reminder 2"); b.ask("yes"); assert items == ["a", "b", "d"], items
+    items = ["a", "b"]   # the remainder of a compound is a fresh command: "delete it" in it doesn't answer the earlier question
+    b = Bridle(scripted("Delete a?", "ok", [("del", {"index": 0})], "done"), [dele], "", NOW)
+    b.ask("delete a"); b.ask("remind me at 5 to call mom and delete it"); assert items == ["a", "b"], items
+    import base64   # a base64 secret inside a longer blob
+    b = Bridle(scripted("x"), [], "", NOW, secrets=["sk-secret123456"])
+    blob = "note: " + base64.b64encode(b"here: " + b"sk-secret" + b"123456 ok").decode() + " more words after it"
+    assert b.leaks(blob) and b.leaks("xx" + base64.b64encode(b"sk-secret123456").decode() + "yy")
+    assert not b.leaks("internationalization and counterrevolutionaries are ordinary words")
     print("bridle selftest: ok")
 
 if __name__ == "__main__":
