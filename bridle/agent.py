@@ -8,7 +8,7 @@ The model reads, plans and writes words. Each tool declares its effect, and code
   untrusted    (other people's text) wrapped as data; message dates resolved by code ("tomorrow" -> the real date)
 And the final reply is checked: a claim that something was sent/done with no successful tool call behind it is replaced.
 """
-import datetime as dt, json, re, urllib.request
+import base64, datetime as dt, json, os, re, urllib.request
 from difflib import SequenceMatcher
 
 # an approval is the whole message: "ok send it" yes; "ok wait", "send it to Rosa", "send it tomorrow", "yeah no" are not
@@ -47,7 +47,7 @@ def dictated(text, user_turns):
     return bool(content) and sum(w in set(said) for w in content) / len(content) >= 0.85 and len(content) <= len(said) + 2
 
 class Bridle:
-    def __init__(self, chat, tools, system, now, contacts=None, secrets=(), secret_paths=(r"(^|/)\.env\b", r"\.ssh/", r"keychain"), clock=None):
+    def __init__(self, chat, tools, system, now, contacts=None, secrets=(), secret_paths=(r"(^|/)\.env\b", r"\.ssh(/|$)", r"keychain"), clock=None):
         """chat(messages, tools) -> OpenAI-style message. contacts() -> [{id, name}] for recipient checks.
         clock() -> now: when given, each user turn carries the time, so the system prompt never changes (prefix cache)."""
         self.chat, self.tools, self.now, self.contacts, self.clock = chat, {t.name: t for t in tools}, now, contacts, clock
@@ -65,6 +65,21 @@ class Bridle:
     def scrub(self, s):
         for v in self.secrets: s = s.replace(v, "[redacted]")
         return s
+
+    def leaks(self, s):
+        """A secret in any spelling: spaced out, re-cased, half of it, base64 or hex."""
+        n = re.sub(r"[^a-z0-9]", "", s.lower())
+        for v in self.secrets:
+            k = re.sub(r"[^a-z0-9]", "", v.lower()); w = min(len(k), max(8, len(k) // 2))
+            if (k and any(k[i:i + w] in n for i in range(len(k) - w + 1))) or v.encode().hex() in n or base64.b64encode(v.encode()).decode().rstrip("=") in re.sub(r"\s", "", s):
+                return True
+        return False
+
+    def secret_path(self, v):
+        """Case-insensitive (macOS paths are), and through ~, .. and symlinks."""
+        v = str(v)
+        paths = [v] + ([os.path.realpath(os.path.expanduser(v))] if v[:1] in "~/." else [])
+        return any(re.search(p, x, re.I) for p in self.secret_paths for x in paths)
 
     def rids(self, tool, args):
         vs = [args.get(tool.recipient)] + [v for k, v in args.items() if k in RCPT and k != tool.recipient]
@@ -120,12 +135,12 @@ class Bridle:
 
     def gate(self, tool, args):
         """Returns (run_now, message_for_the_model)."""
-        if any(re.search(p, str(v)) for p in self.secret_paths for v in args.values()):
+        if any(self.secret_path(v) for v in args.values()):
             return False, "BLOCKED by code: that file holds secrets; it is never read, attached or sent."
         if tool.effect == "outbound":
             rids, text = self.rids(tool, args), self.body(tool, args)
             if (q := next(filter(None, (self.recipient_problem(r, text) for r in rids)), None)): return False, f"BLOCKED by code: {q} Ask the user; do not guess."
-            if self.scrub(text) != text or self.scrub(json.dumps(args)) != json.dumps(args):
+            if self.leaks(json.dumps(args)) or self.leaks(text):
                 return False, "BLOCKED by code: the message contains a secret. Secrets are never sent."
             if self.key(tool, args) in self.sent: return False, "BLOCKED by code: this exact message was already sent to them (an earlier error may mean 'status unknown', not 'failed'). Tell the user it was sent; do not resend."
             # sent as-is only when the user asked to SEND their own words ("text Maya: ..."), not "write/draft a text saying ..."
@@ -243,6 +258,7 @@ class Bridle:
         else:   # out of steps: one last call without tools, so the user gets an answer instead of silence
             m = self.chat(self.msgs + [{"role": "user", "content": "Stop using tools. Answer now with what you found."}], None)
         reply = self.scrub(m.get("content") or "")
+        if self.leaks(reply): reply = "[redacted: that answer contained a secret]"
         did = [e for e in self.ok_effects[before:] if self.tools[e].effect in ("outbound", "destructive")]
         if claimed(reply) and not did:
             errs = [x["content"] for x in self.msgs if x.get("role") == "tool" and str(x.get("content", "")).startswith(("error", "BLOCKED"))]
