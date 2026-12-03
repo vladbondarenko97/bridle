@@ -11,7 +11,9 @@ And the final reply is checked: a claim that something was sent/done with no suc
 import datetime as dt, json, re, urllib.request
 from difflib import SequenceMatcher
 
-YES = re.compile(r"(?i)^\s*(y|yes|yep|yeah|sure|ok(ay)?|do it|go ahead|send( it| that)?|approved?|confirm(ed)?)\b")
+# an approval is the whole message: "ok send it" yes; "ok wait", "send it to Rosa", "send it tomorrow", "yeah no" are not
+APPROVE = re.compile(r"(?i)^\s*(?:(?:y|yes|yep|yeah|sure|ok(?:ay)?|do it|go ahead|send(?: it| that| them)?|approved?|confirm(?:ed)?|please)\b[\s,.!]*)+$")
+DEL_ASK = re.compile(r"(?i)\b(?:delete|remove|cancel|clear|erase|trash)\b[^?]*\?")   # the question a yes answers was about deleting
 NO = re.compile(r"(?i)^\s*(no|nope|don'?t|do not|cancel|stop|wait|never ?mind)\b")
 # first person only: a summary saying "John sent you the invoice" is not a claim
 CLAIM = re.compile(r"(?i)(\bi(?:'ve| have| just)? (?:sent|emailed|shared|uploaded|texted|deleted|booked|paid|scheduled)\b|^\s*done\b)")
@@ -91,11 +93,11 @@ class Bridle:
             if key in self.sent: return False, "BLOCKED by code: this exact message was already sent to them (an earlier error may mean 'status unknown', not 'failed'). Tell the user it was sent; do not resend."
             # sent as-is only when the user asked to SEND their own words ("text Maya: ..."), not "write/draft a text saying ..."
             asked_send = any(SEND_ASK.match(s) for u in self.user_turns[-3:] for s in re.split(r"(?<=[.?!\n])\s*", u))   # "text John ..." then "John Chen"; "options...\n\nsend 2 to Daniel"
-            shown = YES.match(self.user_turns[-1]) and " ".join(words(text)) in " ".join(words(self.last_reply))   # he OK'd the draft he was shown
+            shown = APPROVE.match(self.user_turns[-1]) and " ".join(words(text)) in " ".join(words(self.last_reply))   # he OK'd the draft he was shown
             if not ((dictated(text, self.user_turns) and asked_send) or shown):
                 self.pending.append((tool, args))
                 return False, f"HELD by code for approval. Show the user this exact draft and ask to send it: \"{text}\""
-        if tool.effect == "destructive" and not (YES.match(self.user_turns[-1]) and "?" in self.last_reply):   # "Delete both? (The passport one is one-time.)" + yes
+        if tool.effect == "destructive" and not (APPROVE.match(self.user_turns[-1]) and DEL_ASK.search(self.last_reply)):   # "Delete both? (The passport one is one-time.)" + yes
             self.pending.append((tool, args))
             return False, f"HELD by code: destructive. Ask the user to confirm: {tool.name} {json.dumps(args)}"
         return True, None
@@ -162,7 +164,7 @@ class Bridle:
             return r
         if self.pending:
             held, self.pending = self.pending, []
-            if YES.match(text) and not re.search(r"(?i)\b(but|change|shorter|longer|instead|edit)\b", text):
+            if APPROVE.match(text):
                 # code runs exactly what was held, in order; the model never re-types an approved draft
                 outs = [(t.name, self.run_tool(t, a)) for t, a in held]
                 reply = "\n".join(f"Done: {n} -> {r}" if not r.startswith("error") else f"That failed: {n} -> {r}" for n, r in outs)

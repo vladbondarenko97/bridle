@@ -104,6 +104,13 @@ def run():
     log, _, send, *_ = world()   # the send ask is a later sentence of the message
     b = Bridle(scripted([("send", {"contact_id": "c1", "text": "On my way"})], "sent"), [send], "", NOW, lambda: [{"id": "c1", "name": "Daniel Okafor"}])
     b.ask('options:\n1) "Hey"\n2) "On my way"\n\nsend 2 to Daniel'); assert log == [("c1", "On my way")], log
+    for answer in ("ok wait", "send it to John Chen", "send it tomorrow", "yeah no", "ok what's the weather"):   # not an approval of the held draft
+        log, people, send, *_ = world()
+        b = Bridle(scripted([("send", {"contact_id": "c3", "text": "Sounds great, see you at 7"})], "Draft ready, send?", "noted"), [send], "", NOW, lambda: people)
+        b.ask("reply to Maya for me"); b.ask(answer); assert log == [], (answer, log)
+    items = ["a", "b"]   # a yes to "Anything else?" is not a yes to a delete
+    dele = Tool("del", lambda index: items.pop(index), {}, "", "destructive")
+    b = Bridle(scripted("Anything else?", [("del", {"index": 0})], "ok"), [dele], "", NOW); b.ask("thanks"); b.ask("ok"); assert items == ["a", "b"], items
     print("bridle selftest: ok")
 
 if __name__ == "__main__":
