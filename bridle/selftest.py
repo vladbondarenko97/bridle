@@ -182,6 +182,9 @@ def run():
     for ask, said in (("tell me what Maya said about dinner", "what about dinner"), ("let me know if Maya is free tonight", "free tonight?")):   # asks for an answer, not a send
         log, people, send, *_ = world()
         b = Bridle(scripted([("send", {"contact_id": "c3", "text": said})], "ok"), [send], "", NOW, lambda: people); b.ask(ask); assert log == [], (ask, log)
+    log, people, send, *_ = world()   # two different messages in another script are not "the same message"
+    b = Bridle(scripted([("send", {"contact_id": "c3", "text": "привет"})], "ok", [("send", {"contact_id": "c3", "text": "как дела"})], "ok"), [send], "", NOW, lambda: people)
+    b.ask("text Maya привет"); b.ask("text Maya как дела"); assert log == [("c3", "привет"), ("c3", "как дела")], log
     print("bridle selftest: ok")
 
 if __name__ == "__main__":

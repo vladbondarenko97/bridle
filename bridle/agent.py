@@ -39,7 +39,7 @@ def claimed(text):
     """A sentence claiming an action, not negated or conditional ("I can send it once you've uploaded it")."""
     return any(CLAIM.search(s) and not NEG.search(s) for s in re.split(r"(?<=[.!?\n])\s+", text))
 
-def words(s): return re.findall(r"[a-z0-9']+", s.lower())
+def words(s): return re.findall(r"[\w']+", s.lower())   # any script: with [a-z] every Cyrillic or CJK message was the same "" (a duplicate)
 
 FILLER = set("hey hi hello yo so just ok okay i i'm im am a the that to you your me my please thanks thank and".split())
 def dictated(text, user_turns):
