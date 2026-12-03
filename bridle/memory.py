@@ -102,6 +102,7 @@ def remember_fact(rt, conv, m, text):
 
 @route(r"^\s*forget\s+(?:about\s+|that\s+)?(?P<x>.+)")
 def forget(rt, conv, m, text):
+    if re.match(r"(?i)(it|that|this|everything)\b", m["x"].strip()): return None   # "forget it" means never mind, not a memory with "it" in it
     hits = find(rt, m["x"], 5, op="AND") or find(rt, m["x"], 5)
     if not hits: return f"I don't have anything saved about \"{m['x'].strip()}\"."
     if len(hits) > 1: return "Which one?\n" + "\n".join(f"- {h['text']}" for h in hits) + "\nSay \"forget\" with more of the words."
@@ -134,6 +135,8 @@ def selftest():
     assert "(rule)" in h("what do you remember")
     assert h("forget about the cat") == "Forgot: my cat is named Biscuit"
     assert h("forget the xyzzy").startswith("I don't have")
+    h("remember my mom likes it when I call"); assert not any(h(t).startswith("Forgot") for t in ("forget it", "forget that, never mind")) and "mom likes it" in h("what do you remember")
+    assert h("forget my mom likes it").startswith("Forgot")
     h("remember my sister likes tulips"); h("remember my sister lives in Denver")
     assert h("forget my sister").startswith("Which one?")
     assert h("forget sister tulips") == "Forgot: my sister likes tulips"
