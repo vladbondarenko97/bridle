@@ -104,7 +104,7 @@ def up(a):
 PLIST = Path("~/Library/LaunchAgents/dev.bridle.agent.plist").expanduser()
 def plist_bytes(python=None):
     logs = config.HOME / "logs"
-    return plistlib.dumps({"Label": LABEL, "ProgramArguments": [python or sys.executable, "-m", "bridle.cli", "up"], "RunAtLoad": True,
+    return plistlib.dumps({"Label": LABEL, "ProgramArguments": [python or sys.executable, "-u", "-m", "bridle.cli", "up"], "RunAtLoad": True,
                            "KeepAlive": True, "StandardOutPath": str(logs / "bridle.log"), "StandardErrorPath": str(logs / "bridle.err.log")})
 
 def launchctl(*args): return subprocess.run(["launchctl", *args], capture_output=True, text=True, timeout=30)
@@ -162,5 +162,5 @@ def selftest():
         c = config.load()
         assert c["model"] == {**c["model"], "model": "gemma:12b", "key": "bridle-model"} and saved == [("bridle-model", "sk-test")], (c, saved)
         p = plistlib.loads(plist_bytes("/usr/bin/python3"))
-        assert p["Label"] == LABEL and p["KeepAlive"] and p["ProgramArguments"] == ["/usr/bin/python3", "-m", "bridle.cli", "up"], p
+        assert p["Label"] == LABEL and p["KeepAlive"] and p["ProgramArguments"] == ["/usr/bin/python3", "-u", "-m", "bridle.cli", "up"], p
     finally: detect_models, checks = real
