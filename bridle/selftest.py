@@ -1,6 +1,6 @@
 """python -m bridle.selftest: the gates, with a scripted model (no network)."""
 import datetime as dt, json
-from bridle.agent import Bridle, Tool, dictated, claimed
+from bridle.agent import Bridle, Tool, dictated, claimed, SPLIT
 
 def scripted(*steps):
     """A fake model: each step is a list of tool calls (name, args) or a final text."""
@@ -100,6 +100,10 @@ def run():
     dele = Tool("del", lambda index: items.pop(index), {}, "", "destructive")
     b = Bridle(scripted("Delete a and b?", [("del", {"index": 0}), ("del", {"index": 1})], "done"), [dele], "", NOW)
     b.ask("delete a and b"); b.ask("yes"); assert items == ["c"], items
+    assert SPLIT.split("what's on saturday? remind me at 8 to stretch. text Daniel love you")[1:] == ["remind me at 8 to stretch.", "text Daniel love you"]
+    log, _, send, *_ = world()   # the send ask is a later sentence of the message
+    b = Bridle(scripted([("send", {"contact_id": "c1", "text": "On my way"})], "sent"), [send], "", NOW, lambda: [{"id": "c1", "name": "Daniel Okafor"}])
+    b.ask('options:\n1) "Hey"\n2) "On my way"\n\nsend 2 to Daniel'); assert log == [("c1", "On my way")], log
     print("bridle selftest: ok")
 
 if __name__ == "__main__":

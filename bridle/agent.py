@@ -17,7 +17,7 @@ NO = re.compile(r"(?i)^\s*(no|nope|don'?t|do not|cancel|stop|wait|never ?mind)\b
 CLAIM = re.compile(r"(?i)(\bi(?:'ve| have| just)? (?:sent|emailed|shared|uploaded|texted|deleted|booked|paid|scheduled)\b|^\s*done\b)")
 SEND_ASK = re.compile(r"(?i)^\s*(?:please\s+|can you\s+|could you\s+)?(?:text|send|message|tell|let|reply|dm|email)\b")
 # ponytail: verb list, not a parser; "remind me to call mom and text maya" splits even if both were the reminder
-SPLIT = re.compile(r"(?i)\s*(?:,\s*)?\b(?:and|then|also)\s+(?=(?:text|message|tell|remind|email|send|set|delete|add|schedule)\b)")
+SPLIT = re.compile(r"(?i)\s*(?:,\s*)?(?:\b(?:and|then|also)\s+|(?<=[.?!])\s+)(?=(?:text|message|tell|remind|email|send|set|delete|add|schedule)\b)")
 REL = re.compile(r"(?i)\b(today|tonight|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b")
 DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 DIRECT = re.compile(r"(?i)^\s*(?:please\s+)?(?:text|message|tell)\s+(.+?)\s*(?::|\bthat\b|\bsaying\b)\s*(.+)$")
@@ -90,12 +90,12 @@ class Bridle:
             key = (rid, " ".join(words(text)))
             if key in self.sent: return False, "BLOCKED by code: this exact message was already sent to them (an earlier error may mean 'status unknown', not 'failed'). Tell the user it was sent; do not resend."
             # sent as-is only when the user asked to SEND their own words ("text Maya: ..."), not "write/draft a text saying ..."
-            asked_send = any(SEND_ASK.match(u) for u in self.user_turns[-3:])   # "text John ..." then "John Chen"
+            asked_send = any(SEND_ASK.match(s) for u in self.user_turns[-3:] for s in re.split(r"(?<=[.?!\n])\s*", u))   # "text John ..." then "John Chen"; "options...\n\nsend 2 to Daniel"
             shown = YES.match(self.user_turns[-1]) and " ".join(words(text)) in " ".join(words(self.last_reply))   # he OK'd the draft he was shown
             if not ((dictated(text, self.user_turns) and asked_send) or shown):
                 self.pending.append((tool, args))
                 return False, f"HELD by code for approval. Show the user this exact draft and ask to send it: \"{text}\""
-        if tool.effect == "destructive" and not (YES.match(self.user_turns[-1]) and self.last_reply.rstrip().endswith("?")):
+        if tool.effect == "destructive" and not (YES.match(self.user_turns[-1]) and "?" in self.last_reply):   # "Delete both? (The passport one is one-time.)" + yes
             self.pending.append((tool, args))
             return False, f"HELD by code: destructive. Ask the user to confirm: {tool.name} {json.dumps(args)}"
         return True, None
