@@ -12,7 +12,7 @@ import base64, datetime as dt, json, os, re, urllib.request
 from difflib import SequenceMatcher
 
 # an approval is the whole message: "ok send it" yes; "ok wait", "send it to Rosa", "send it tomorrow", "yeah no" are not
-APPROVE = re.compile(r"(?i)^\s*(?:(?:y|yes|yep|yeah|sure|ok(?:ay)?|do it|go ahead|send(?: it| that| them)?|approved?|confirm(?:ed)?|please)\b[\s,.!]*)+$")
+APPROVE = re.compile(r"(?i)^\s*(?:(?:y|yes|yep|yeah|sure|ok(?:ay)?|do it|go ahead|send(?: it| that| them)?|approved?|confirm(?:ed)?|please|all of them|both(?: of them)?|sounds good|looks good|perfect|great|go for it|let'?s do it)\b[\s,.!]*)+$")
 DEL_ASK = re.compile(r"(?i)\b(?:delete|remove|cancel|clear|erase|trash)\b[^?]*\?")   # the question a yes answers was about deleting
 NO = re.compile(r"(?i)^\s*(no|nope|don'?t|do not|cancel|stop|wait|never ?mind)\b")
 # first person only: a summary saying "John sent you the invoice" is not a claim

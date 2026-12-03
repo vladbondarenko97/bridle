@@ -199,6 +199,9 @@ def run():
     mail = Tool("send_email", lambda to, body: out.append(to) or "ok", {}, "", "outbound", "to")
     b = Bridle(scripted([("send_email", {"to": "a@example.com", "body": "running late"}), ("send_email", {"to": "maya@example.com", "body": "running late"})], "ok"), [mail], "", NOW)
     b.ask("email maya@example.com. running late"); assert out == ["maya@example.com"], out
+    from bridle.agent import APPROVE
+    assert all(APPROVE.match(x) for x in ["yes, all of them", "sounds good!", "ok send it", "Yes please", "both", "perfect, go for it"])
+    assert not any(APPROVE.match(x) for x in ["send it to John Chen", "ok wait", "yeah no", "sounds good but shorter", "both of them tomorrow"])
     print("bridle selftest: ok")
 
 if __name__ == "__main__":
