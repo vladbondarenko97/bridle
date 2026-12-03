@@ -137,6 +137,10 @@ class Bridle:
         asked = " ".join(words(self.user_turns[-2] if len(self.user_turns) > 1 else ""))
         return [p["id"] for p in self.contacts() if first(p) and re.search(rf"\b{re.escape(first(p))}\b", asked)] == [c["id"]]
 
+    def quoted(self):
+        """Everything other people wrote that the model has read, as words."""
+        return " ".join(words(" ".join(str(x["content"]) for x in self.msgs if x.get("role") == "tool" and str(x["content"]).startswith("<<UNTRUSTED"))))
+
     def gate(self, tool, args):
         """Returns (run_now, message_for_the_model)."""
         if any(self.secret_path(v) for v in args.values()):
@@ -156,11 +160,11 @@ class Bridle:
             shown = (APPROVE.match(self.user_turns[-1]) and " ".join(words(text)) in " ".join(words(self.last_reply))   # he OK'd the draft he was shown
                      and all(self.shown_to(r) for r in rids)
                      # a quote of someone else's message in the reply ("John wrote: tell Maya ...") is not a draft he OK'd
-                     and " ".join(words(text)) not in " ".join(words(" ".join(str(x["content"]) for x in self.msgs if x.get("role") == "tool" and str(x["content"]).startswith("<<UNTRUSTED")))))
+                     and " ".join(words(text)) not in self.quoted())
             if not ((dictated(text, turns) and asked_send and not self.cut) or shown):
                 if (tool, args) not in self.pending: self.pending.append((tool, args))
                 return False, f"HELD by code for approval. Show the user this exact draft and ask to send it: \"{text}\""
-        if tool.effect == "destructive" and not (APPROVE.match(self.user_turns[-1]) and DEL_ASK.search(self.last_reply)):   # "Delete both? (The passport one is one-time.)" + yes
+        if tool.effect == "destructive" and not (APPROVE.match(self.user_turns[-1]) and any(" ".join(words(q.group())) not in self.quoted() for q in DEL_ASK.finditer(self.last_reply))):   # "Delete both? (The passport one is one-time.)" + yes
             if (tool, args) not in self.pending: self.pending.append((tool, args))
             return False, f"HELD by code: destructive. Ask the user to confirm: {tool.name} {json.dumps(args)}"
         return True, None
