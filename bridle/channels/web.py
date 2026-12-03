@@ -2,7 +2,7 @@
 
 Loopback only. Every request must carry a loopback Host (DNS rebinding), and every POST a same-origin Origin plus the
 per-process token embedded in the page, so another site open in the owner's browser can't drive the assistant."""
-import json, secrets, threading, urllib.request
+import datetime as dt, json, secrets, threading, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from bridle import config, store
@@ -13,8 +13,10 @@ LOCK = threading.Lock()   # Bridle holds per-conversation state and isn't thread
 def pending(rt):
     """Held actions, each with WHO it goes to: an approval you can't attribute isn't an approval."""
     names = {p["id"]: p["name"] for p in rt.contacts()} if any(t.recipient for t in rt.tools) else {}
+    # every address (a cc too) and everything sent (subject, attachments), the way the agent's gates see them
     return [{"conv": f"{ch}\t{who}", "tool": t.name, "args": a,
-             "to": names.get(a.get(t.recipient), a.get(t.recipient, "")) if t.recipient else ""}
+             "to": ", ".join(str(names.get(r, r)) for r in c.agent.rids(t, a)) if t.effect == "outbound" else "",
+             "text": c.agent.body(t, a) if t.effect == "outbound" else None}
             for (ch, who), c in list(rt.convs.items()) for t, a in c.agent.pending]
 
 def activity():
@@ -72,6 +74,7 @@ def make_handler(rt, port, token):
             if self.path == "/api/decide" and body.get("decision") in ("yes", "no"):
                 key = next((k for k, c in rt.convs.items() if f"{k[0]}\t{k[1]}" == body.get("conv") and c.agent.pending), None)
                 if not key: return self.send(404, {"error": "nothing held there"})
+                rt.convs[key].agent.held_at = dt.datetime.now()   # the page shows what's held: a tap is a fresh yes
                 with LOCK: return self.send(200, {"reply": rt.handle(key[0], key[1], body["decision"])})
             self.send(404, {"error": "not found"})
     return H
@@ -126,8 +129,13 @@ def selftest():
     rt.tools = [send]; rt.contacts = lambda: [{"id": "c3", "name": "Maya Patel"}]
     srv, port, h = boot(rt)
     req(port, "/api/chat", {"text": "reply to Maya for me"}, h); assert sent == []
+    rt.convs[("web", "owner")].agent.held_at -= dt.timedelta(hours=3)   # held for hours: the tap still decides
     held = json.loads(req(port, "/api/pending")[1])
     assert len(held) == 1 and held[0]["args"]["text"] == "Sounds great, see you at 7", held
+    rt.convs[("web", "owner")].agent.pending[0][1]["cc"] = "c9"   # a cc and a subject are shown, not just the main recipient and text
+    rt.convs[("web", "owner")].agent.pending[0][1]["subject"] = "re: 7"
+    shown = json.loads(req(port, "/api/pending")[1])[0]; assert shown["to"] == "Maya Patel, c9" and shown["text"] == "Sounds great, see you at 7 re: 7", shown
+    for k in ("cc", "subject"): del rt.convs[("web", "owner")].agent.pending[0][1][k]
     assert req(port, "/api/decide", {"conv": "web\tnobody", "decision": "yes"}, h)[0] == 404
     assert req(port, "/api/decide", {"conv": held[0]["conv"], "decision": "yes"}, h)[0] == 200
     assert sent == ["Sounds great, see you at 7"], sent

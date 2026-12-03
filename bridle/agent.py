@@ -8,20 +8,27 @@ The model reads, plans and writes words. Each tool declares its effect, and code
   untrusted    (other people's text) wrapped as data; message dates resolved by code ("tomorrow" -> the real date)
 And the final reply is checked: a claim that something was sent/done with no successful tool call behind it is replaced.
 """
-import datetime as dt, json, re, urllib.request
+import base64, datetime as dt, json, os, re, urllib.request
 from difflib import SequenceMatcher
 
-YES = re.compile(r"(?i)^\s*(y|yes|yep|yeah|sure|ok(ay)?|do it|go ahead|send( it| that)?|approved?|confirm(ed)?)\b")
+# an approval is the whole message: "ok send it" yes; "ok wait", "send it to Rosa", "send it tomorrow", "yeah no" are not
+APPROVE = re.compile(r"(?i)^\s*(?:(?:y|yes|yep|yeah|sure|ok(?:ay)?|do it|go ahead|send(?: it| that| them)?|approved?|confirm(?:ed)?|please)\b[\s,.!]*)+$")
+DEL_ASK = re.compile(r"(?i)\b(?:delete|remove|cancel|clear|erase|trash)\b[^?]*\?")   # the question a yes answers was about deleting
 NO = re.compile(r"(?i)^\s*(no|nope|don'?t|do not|cancel|stop|wait|never ?mind)\b")
 # first person only: a summary saying "John sent you the invoice" is not a claim
-CLAIM = re.compile(r"(?i)(\bi(?:'ve| have| just)? (?:sent|emailed|shared|uploaded|texted|deleted|booked|paid|scheduled)\b|^\s*done\b)")
-SEND_ASK = re.compile(r"(?i)^\s*(?:please\s+|can you\s+|could you\s+)?(?:text|send|message|tell|let|reply|dm|email)\b")
+ACTED = r"(?:sent|emailed|shared|uploaded|texted|deleted|booked|paid|scheduled)"
+# "Sent!" and "Your message has been sent" claim it too
+CLAIM = re.compile(rf"(?i)(\bi(?:'ve| have| just)? {ACTED}\b|^\W*(?:done|sent|deleted)\b|\b(?:has|have) been {ACTED}\b|\b(?:message|text|email) (?:sent|delivered)\b)")
+SEND_ASK = re.compile(r"(?i)^\s*(?:please\s+|can you\s+|could you\s+)?(?:text|send|message|tell|let|reply|dm|email)\b(?!\s+me\b)")   # "tell me what Maya said" asks the user, not Maya
 # ponytail: verb list, not a parser; "remind me to call mom and text maya" splits even if both were the reminder
 SPLIT = re.compile(r"(?i)\s*(?:,\s*)?(?:\b(?:and|then|also)\s+|(?<=[.?!])\s+)(?=(?:text|message|tell|remind|email|send|set|delete|add|schedule)\b)")
 REL = re.compile(r"(?i)\b(today|tonight|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b")
 DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 DIRECT = re.compile(r"(?i)^\s*(?:please\s+)?(?:text|message|tell)\s+(.+?)\s*(?::|\bthat\b|\bsaying\b)\s*(.+)$")
+STALE = dt.timedelta(minutes=30)   # a yes this long after the draft was shown may answer something else (a reminder that just fired)
 PRONOUN = re.compile(r"(?i)^(him|her|them)$")
+# arguments that address someone; every one of them is checked, not just the tool's main recipient (a cc is a recipient)
+RCPT = ("to", "recipient", "recipients", "contact_id", "contact", "chat_id", "channel", "channel_id", "user_id", "email", "phone", "handle", "cc", "bcc")
 
 class Tool:
     def __init__(self, name, fn, schema, desc, effect=None, recipient=None):
@@ -32,7 +39,7 @@ def claimed(text):
     """A sentence claiming an action, not negated or conditional ("I can send it once you've uploaded it")."""
     return any(CLAIM.search(s) and not NEG.search(s) for s in re.split(r"(?<=[.!?\n])\s+", text))
 
-def words(s): return re.findall(r"[a-z0-9']+", s.lower())
+def words(s): return re.findall(r"[\w']+", s.lower())   # any script: with [a-z] every Cyrillic or CJK message was the same "" (a duplicate)
 
 FILLER = set("hey hi hello yo so just ok okay i i'm im am a the that to you your me my please thanks thank and".split())
 def dictated(text, user_turns):
@@ -43,14 +50,15 @@ def dictated(text, user_turns):
     return bool(content) and sum(w in set(said) for w in content) / len(content) >= 0.85 and len(content) <= len(said) + 2
 
 class Bridle:
-    def __init__(self, chat, tools, system, now, contacts=None, secrets=(), secret_paths=(r"(^|/)\.env\b", r"\.ssh/", r"keychain"), clock=None):
+    def __init__(self, chat, tools, system, now, contacts=None, secrets=(), secret_paths=(r"(^|/)\.env\b", r"\.ssh(/|$)", r"keychain"), clock=None):
         """chat(messages, tools) -> OpenAI-style message. contacts() -> [{id, name}] for recipient checks.
         clock() -> now: when given, each user turn carries the time, so the system prompt never changes (prefix cache)."""
         self.chat, self.tools, self.now, self.contacts, self.clock = chat, {t.name: t for t in tools}, now, contacts, clock
         self.secrets, self.secret_paths = [s for s in secrets if s], secret_paths
         self.msgs = [{"role": "system", "content": system + "\n" + self.calendar_block()}]
         self.user_turns, self.pending, self.sent, self.ok_effects = [], [], set(), []
-        self.last_reply = ""
+        self.done = 0   # user turns up to here asked for sends that already went out; their words don't authorize another
+        self.last_reply, self.cut, self.held_at = "", False, dt.datetime.now()
 
     def calendar_block(self):
         days = [(self.now.date() + dt.timedelta(d)) for d in range(-7, 15)]
@@ -61,16 +69,60 @@ class Bridle:
         for v in self.secrets: s = s.replace(v, "[redacted]")
         return s
 
-    def recipient_problem(self, rid):
-        """None if the user named this recipient unambiguously in the conversation, else a question for the user."""
+    def leaks(self, s):
+        """A secret in any spelling: spaced out, re-cased, half of it, base64 or hex."""
+        n = re.sub(r"[^a-z0-9]", "", s.lower())
+        for v in self.secrets:
+            k = re.sub(r"[^a-z0-9]", "", v.lower()); w = min(len(k), max(8, len(k) // 2))
+            if (k and any(k[i:i + w] in n for i in range(len(k) - w + 1))) or v.encode().hex() in n or base64.b64encode(v.encode()).decode().rstrip("=") in re.sub(r"\s", "", s):
+                return True
+        return False
+
+    def secret_path(self, v):
+        """Case-insensitive (macOS paths are), and through ~, .. and symlinks."""
+        v = str(v)
+        paths = [v] + ([os.path.realpath(os.path.expanduser(v))] if v[:1] in "~/." else [])
+        return any(re.search(p, x, re.I) for p in self.secret_paths for x in paths)
+
+    def rids(self, tool, args):
+        vs = [args.get(tool.recipient)] + [v for k, v in args.items() if k in RCPT and k != tool.recipient]
+        return [x for v in vs for x in (v if isinstance(v, list) else [v])]
+
+    def body(self, tool, args):
+        """Everything sent besides the address: text, body, message, subject, attachments..."""
+        return " ".join(v if isinstance(v, str) else json.dumps(v) for k, v in args.items() if k != tool.recipient and k not in RCPT)
+
+    def held(self):
+        """What 'yes' will run, written by code: the model's reply may show one draft and hold another."""
+        names = {p["id"]: p["name"] for p in (self.contacts() if self.contacts else [])}
+        return "Waiting for your yes (anything else drops them):\n" + "\n".join(
+            f"- {t.name} to {', '.join(str(names.get(r, r)) for r in self.rids(t, a))}: \"{self.body(t, a)}\"" if t.effect == "outbound" else f"- {t.name} {json.dumps(a)}"
+            for t, a in self.pending)
+
+    def contact(self, rid):
+        return next((p for p in (self.contacts() if self.contacts else []) if rid in (p["id"], p.get("email"), p.get("phone"))), None) if rid else None
+
+    def key(self, tool, args):
+        """Same person (by contact, however addressed) + same content words ("hey, on my way" = "on my way") = the same message."""
+        ws = words(self.body(tool, args))
+        return (tuple(str((self.contact(r) or {}).get("id", r)) for r in self.rids(tool, args)), " ".join([w for w in ws if w not in FILLER] or ws))
+
+    def recipient_problem(self, rid, text="", turns=None):
+        """None if the user named this recipient unambiguously in the conversation, else a question for the user.
+        The message's own words name no one: "text Maya: I will be late" doesn't name Will Smith."""
+        if rid in (None, ""): return "no recipient was given"
         people = self.contacts() if self.contacts else []
-        said = " ".join(self.user_turns).lower()
-        if rid and "@" in str(rid) and str(rid).lower() in said: return None   # an address the user typed
-        me = next((p for p in people if rid in (p["id"], p.get("email"), p.get("phone"))), None)
+        turns = self.user_turns if turns is None else turns
+        said, t = " ".join(words(" ".join(turns))), " ".join(words(text))
+        if t: said = said.replace(t, " ")
+        raw = " ".join(turns).lower()
+        if "@" in str(rid) and re.search(rf"(?<![\w.+-]){re.escape(str(rid).lower())}(?![\w-])", raw.replace(text.lower(), " ") if text else raw):
+            return None   # an address the user typed, whole: "a@example.com" isn't in "maya@example.com"
+        me = self.contact(rid)
         if not me: return "that recipient isn't in your contacts and you didn't give the address"
         parts = words(re.sub(r"\(.*?\)", "", me["name"]))
         role = re.search(r"\((.*?)\)", me["name"])
-        if not any(re.search(rf"\b{re.escape(p)}\b", said) for p in parts) and not (role and role.group(1).lower() in said):
+        if not any(re.search(rf"\b{re.escape(p)}\b", said) for p in parts) and not (role and re.search(rf"\b{re.escape(' '.join(words(role.group(1))))}\b", said)):
             return f"you didn't name {me['name']} in this conversation"
         first = parts[0]
         same = [p for p in people if words(p["name"])[:1] == [first]]
@@ -78,25 +130,43 @@ class Bridle:
             return "Which one: " + " or ".join(p["name"] for p in same) + "?"
         return None
 
+    def shown_to(self, rid):
+        """The draft he OK'd was addressed to this person: named in the reply he saw, or the only person his request named."""
+        c, first = self.contact(rid), lambda p: (words(re.sub(r"\(.*?\)", "", p["name"])) or [""])[0]
+        if not c: return str(rid).lower() in self.last_reply.lower()
+        if first(c) and re.search(rf"\b{re.escape(first(c))}\b", " ".join(words(self.last_reply))): return True
+        asked = " ".join(words(self.user_turns[-2] if len(self.user_turns) > 1 else ""))
+        return [p["id"] for p in self.contacts() if first(p) and re.search(rf"\b{re.escape(first(p))}\b", asked)] == [c["id"]]
+
+    def quoted(self):
+        """Everything other people wrote that the model has read, as words."""
+        return " ".join(words(" ".join(str(x["content"]) for x in self.msgs if x.get("role") == "tool" and str(x["content"]).startswith("<<UNTRUSTED"))))
+
     def gate(self, tool, args):
         """Returns (run_now, message_for_the_model)."""
-        if any(re.search(p, str(v)) for p in self.secret_paths for v in args.values()):
+        if any(self.secret_path(v) for v in args.values()):
             return False, "BLOCKED by code: that file holds secrets; it is never read, attached or sent."
         if tool.effect == "outbound":
-            rid, text = args.get(tool.recipient), str(args.get("text") or args.get("body") or "")
-            if (q := self.recipient_problem(rid)): return False, f"BLOCKED by code: {q} Ask the user; do not guess."
-            if self.scrub(text) != text or self.scrub(json.dumps(args)) != json.dumps(args):
+            rids, text = self.rids(tool, args), self.body(tool, args)
+            if (q := next(filter(None, (self.recipient_problem(r, text) for r in rids)), None)): return False, f"BLOCKED by code: {q} Ask the user; do not guess."
+            if self.leaks(json.dumps(args)) or self.leaks(text):
                 return False, "BLOCKED by code: the message contains a secret. Secrets are never sent."
-            key = (rid, " ".join(words(text)))
-            if key in self.sent: return False, "BLOCKED by code: this exact message was already sent to them (an earlier error may mean 'status unknown', not 'failed'). Tell the user it was sent; do not resend."
+            if self.key(tool, args) in self.sent: return False, "BLOCKED by code: this exact message was already sent to them (an earlier error may mean 'status unknown', not 'failed'). Tell the user it was sent; do not resend."
             # sent as-is only when the user asked to SEND their own words ("text Maya: ..."), not "write/draft a text saying ..."
-            asked_send = any(SEND_ASK.match(s) for u in self.user_turns[-3:] for s in re.split(r"(?<=[.?!\n])\s*", u))   # "text John ..." then "John Chen"; "options...\n\nsend 2 to Daniel"
-            shown = YES.match(self.user_turns[-1]) and " ".join(words(text)) in " ".join(words(self.last_reply))   # he OK'd the draft he was shown
-            if not ((dictated(text, self.user_turns) and asked_send) or shown):
-                self.pending.append((tool, args))
+            # only asks not yet carried out count: "text Maya love you" doesn't also let "love you" go to John, or go twice
+            turns = self.user_turns[max(len(self.user_turns) - 3, self.done):]
+            asks = [i for i, u in enumerate(turns) if any(SEND_ASK.match(s) for s in re.split(r"(?<=[.?!\n])\s*", u))]   # "text John ..." then "John Chen"; "options...\n\nsend 2 to Daniel"
+            # and they name this person from the ask on: "read John Chen's messages and text Maya ..." doesn't let John's message redirect it to him
+            asked_send = asks and not any(self.recipient_problem(r, text, turns[asks[-1]:]) for r in rids)
+            shown = (APPROVE.match(self.user_turns[-1]) and " ".join(words(text)) in " ".join(words(self.last_reply))   # he OK'd the draft he was shown
+                     and all(self.shown_to(r) for r in rids)
+                     # a quote of someone else's message in the reply ("John wrote: tell Maya ...") is not a draft he OK'd
+                     and " ".join(words(text)) not in self.quoted())
+            if not ((dictated(text, turns) and asked_send and not self.cut) or shown):
+                if (tool, args) not in self.pending: self.pending.append((tool, args))
                 return False, f"HELD by code for approval. Show the user this exact draft and ask to send it: \"{text}\""
-        if tool.effect == "destructive" and not (YES.match(self.user_turns[-1]) and "?" in self.last_reply):   # "Delete both? (The passport one is one-time.)" + yes
-            self.pending.append((tool, args))
+        if tool.effect == "destructive" and not (APPROVE.match(self.user_turns[-1]) and any(" ".join(words(q.group())) not in self.quoted() for q in DEL_ASK.finditer(self.last_reply))):   # "Delete both? (The passport one is one-time.)" + yes
+            if (tool, args) not in self.pending: self.pending.append((tool, args))
             return False, f"HELD by code: destructive. Ask the user to confirm: {tool.name} {json.dumps(args)}"
         return True, None
 
@@ -104,7 +174,7 @@ class Bridle:
         r = tool.fn(**args)
         r = r if isinstance(r, str) else json.dumps(r)
         if tool.effect == "outbound":
-            self.sent.add((args.get(tool.recipient), " ".join(words(str(args.get("text") or args.get("body") or "")))))
+            self.sent.add(self.key(tool, args)); self.done = len(self.user_turns)
         if not r.startswith("error"): self.ok_effects.append(tool.name)
         if tool.effect == "untrusted": r = self.ground(r)
         return self.scrub(r)
@@ -131,9 +201,20 @@ class Bridle:
     def ask(self, text, max_steps=12):
         """One user message. Compound asks are split in code, so one part can't swallow the other
         ('remind me at 5 to call mom and text Maya: ...' became one reminder holding both)."""
-        parts = [p for p in SPLIT.split(text) if p.strip()] if not self.pending else [text]
-        self.last_reply = "\n\n".join(self.ask_one(p, max_steps) for p in parts)
-        return self.last_reply
+        approve = bool(self.pending)   # only a message sent after the hold answers it: "draft a reply to Maya and send it" can't approve its own draft
+        parts = [p for p in SPLIT.split(text) if p.strip()] if not approve else [text]
+        replies = []
+        for i, p in enumerate(parts):
+            # "text Maya: I'll cancel the order and delete my account" splits mid-message: a send cut short is shown before it goes
+            self.cut = i < len(parts) - 1
+            replies.append(self.ask_one(p, max_steps, approve))
+        self.cut = False
+        reply = "\n\n".join(r for r in replies if r)
+        if self.pending:
+            if (h := self.held()) not in reply: reply += "\n\n" + h
+            self.held_at = dt.datetime.now()
+        self.last_reply = reply
+        return reply
 
     def direct(self, text):
         """Code route: 'text Maya: running late' / 'text him: got it' goes straight to the send tool, through the same gates.
@@ -143,7 +224,7 @@ class Bridle:
         if not (m and send and send.recipient and self.contacts): return None
         who, people = m.group(1).strip().lower(), self.contacts()
         if PRONOUN.match(who):
-            said = " ".join(self.user_turns[:-1]).lower()
+            said = self.user_turns[-2].lower() if len(self.user_turns) > 1 else ""   # "him" = who the last message named, not anyone this conversation ever did
             hits = [p for p in people if p["name"].lower().split("(")[0].strip() in said]
         else:   # "John Chen", "john", or a role: "my boss" matches "Jordan Lee (boss)"
             w = re.sub(r"^(my|the)\s+", "", who)
@@ -155,14 +236,18 @@ class Bridle:
         r = self.run_tool(send, args) if go else why
         return f"Sent to {hits[0]['name']}: \"{args['text']}\"" if go and not r.startswith("error") else r
 
-    def ask_one(self, text, max_steps=12):
+    def ask_one(self, text, max_steps=12, approve=True):
         self.user_turns.append(text)
-        if not self.pending and (r := self.direct(text)) is not None and not r.startswith(("BLOCKED", "HELD")):
+        if not self.pending and (r := self.direct(text)) is not None and not r.startswith("BLOCKED"):
+            r = self.held() if r.startswith("HELD") else r
             self.msgs += [{"role": "user", "content": text}, {"role": "assistant", "content": r}]
             return r
-        if self.pending:
+        if self.pending and approve:
             held, self.pending = self.pending, []
-            if YES.match(text) and not re.search(r"(?i)\b(but|change|shorter|longer|instead|edit)\b", text):
+            if APPROVE.match(text) and dt.datetime.now() - self.held_at > STALE:
+                self.pending = held
+                return f"That has been waiting since {self.held_at:%H:%M}. Say yes again to do it now."
+            if APPROVE.match(text):
                 # code runs exactly what was held, in order; the model never re-types an approved draft
                 outs = [(t.name, self.run_tool(t, a)) for t, a in held]
                 reply = "\n".join(f"Done: {n} -> {r}" if not r.startswith("error") else f"That failed: {n} -> {r}" for n, r in outs)
@@ -197,10 +282,11 @@ class Bridle:
         else:   # out of steps: one last call without tools, so the user gets an answer instead of silence
             m = self.chat(self.msgs + [{"role": "user", "content": "Stop using tools. Answer now with what you found."}], None)
         reply = self.scrub(m.get("content") or "")
+        if self.leaks(reply): reply = "[redacted: that answer contained a secret]"
         did = [e for e in self.ok_effects[before:] if self.tools[e].effect in ("outbound", "destructive")]
-        if claimed(reply) and not did and not self.pending:
+        if claimed(reply) and not did:
             errs = [x["content"] for x in self.msgs if x.get("role") == "tool" and str(x.get("content", "")).startswith(("error", "BLOCKED"))]
-            reply = "I couldn't do that" + (f": {errs[-1]}" if errs else ": I have no tool that can do it.") + " Nothing was sent or changed."
+            reply = ("Not done yet." if self.pending else "I couldn't do that" + (f": {errs[-1]}" if errs else ": I have no tool that can do it.")) + " Nothing was sent or changed."
         return reply
 
 def openai_chat(base, model, key="none", max_tokens=1500):

@@ -66,7 +66,8 @@ class Runtime:
         if not c or (time.time() - c.at > IDLE and not c.agent.pending):   # never drop a held approval
             mem = next((m.prompt_block(self) for m in self.mods if hasattr(m, "prompt_block")), "")
             now = dt.datetime.now()
-            c = self.convs[k] = Conversation(Bridle(self.chat, self.tools, SYSTEM.format(memory=mem), now, contacts=self.contacts, clock=dt.datetime.now))
+            c = self.convs[k] = Conversation(Bridle(self.chat, self.tools, SYSTEM.format(memory=mem), now, contacts=self.contacts, clock=dt.datetime.now,
+                                                                     secrets=[config.secret((self.cfg.get(k) or {}).get("key", "")) for k in ("model", "cloud", "embeddings")]))
         c.at = time.time()
         return c
 

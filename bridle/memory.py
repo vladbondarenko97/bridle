@@ -6,7 +6,9 @@ from bridle.agent import Tool
 from bridle.assistant import route
 
 # a secret-looking value must never land in a database that is pasted into every prompt
-SECRET = re.compile(r"(?i)\b(?:pass(?:word|code|wd)|pin|pwd|api[ _-]?key|secret|token|ssn|social security)\b.{0,25}?(?:\bis\b|=|:)"
+# "password hunter2" and "garage code: 4821" too, not only "password is ..."; an SSN or a card number in any wording
+SECRET = re.compile(r"(?i)\b(?:pass(?:word|code|wd|phrase)|pin|pwd|api[ _-]?key|secret|token|ssn|social security(?: number)?|(?:door|gate|garage|alarm|lock|safe|wifi|security|access) code)\b"
+                    r".{0,25}?(?:\bis\b|=|:|\s\S*\d|\s+\S+\s*$)|\b\d{3}-\d{2}-\d{4}\b|\b(?:\d[ -]?){13,19}\b"
                     r"|\b(?:sk|pk|ghp|gho|xox[bpa]|AKIA)[-_A-Za-z0-9]{12,}"
                     r"|\b(?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9_\-]{24,}\b")
 REFUSE = "I won't store that: it looks like a password, key or PIN. Keep those in a password manager."
@@ -100,6 +102,7 @@ def remember_fact(rt, conv, m, text):
 
 @route(r"^\s*forget\s+(?:about\s+|that\s+)?(?P<x>.+)")
 def forget(rt, conv, m, text):
+    if re.match(r"(?i)(it|that|this|everything)\b", m["x"].strip()): return None   # "forget it" means never mind, not a memory with "it" in it
     hits = find(rt, m["x"], 5, op="AND") or find(rt, m["x"], 5)
     if not hits: return f"I don't have anything saved about \"{m['x'].strip()}\"."
     if len(hits) > 1: return "Which one?\n" + "\n".join(f"- {h['text']}" for h in hits) + "\nSay \"forget\" with more of the words."
@@ -137,13 +140,17 @@ def selftest():
     assert "I'll remember that: my dentist is Dr. Okafor" in h("remember that my dentist is Dr. Okafor.")
     assert "the rule" in h("from now on keep answers under two lines") and "the rule" in h("never schedule meetings before 9am")
     assert "Already remembered" in h("remember my dentist is Dr. Okafor")
-    for s in ("remember my wifi password is hunter2", "remember api key sk-abcdef1234567890abcdef", "remember that the code is a1b2c3d4e5f6g7h8i9j0k1l2m3"):
+    for s in ("remember my wifi password is hunter2", "remember api key sk-abcdef1234567890abcdef", "remember that the code is a1b2c3d4e5f6g7h8i9j0k1l2m3",
+              "remember my wifi password hunter2", "remember wifi password swordfish", "remember the garage code 4821", "remember my ssn 123-45-6789",
+              "remember my card 4111 1111 1111 1111"):
         assert h(s) == REFUSE, s
     assert store.db().execute("SELECT count(*) FROM memory").fetchone()[0] == 3
     assert h("remember my cat is named Biscuit") and "Okafor" in h("what do you remember about dentist") and "Biscuit" not in h("what do you remember about dentist")
     assert "(rule)" in h("what do you remember")
     assert h("forget about the cat") == "Forgot: my cat is named Biscuit"
     assert h("forget the xyzzy").startswith("I don't have")
+    h("remember my mom likes it when I call"); assert not any(h(t).startswith("Forgot") for t in ("forget it", "forget that, never mind")) and "mom likes it" in h("what do you remember")
+    assert h("forget my mom likes it").startswith("Forgot")
     h("remember my sister likes tulips"); h("remember my sister lives in Denver")
     assert h("forget my sister").startswith("Which one?")
     assert h("forget sister tulips") == "Forgot: my sister likes tulips"
