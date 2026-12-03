@@ -200,8 +200,11 @@ def run():
     b = Bridle(scripted([("send_email", {"to": "a@example.com", "body": "running late"}), ("send_email", {"to": "maya@example.com", "body": "running late"})], "ok"), [mail], "", NOW)
     b.ask("email maya@example.com. running late"); assert out == ["maya@example.com"], out
     from bridle.agent import APPROVE
-    assert all(APPROVE.match(x) for x in ["yes, all of them", "sounds good!", "ok send it", "Yes please", "both", "perfect, go for it"])
+    assert all(APPROVE.match(x) for x in ["yes, delete it", "yes remove them", "yes, all of them", "sounds good!", "ok send it", "Yes please", "both", "perfect, go for it"])
     assert not any(APPROVE.match(x) for x in ["send it to John Chen", "ok wait", "yeah no", "sounds good but shorter", "both of them tomorrow"])
+    log, _, send, *_ = world()   # an ordinary compound: the text goes, the reminder part is separate
+    b = Bridle(scripted([("send", {"contact_id": "c1", "text": "I'm on my way"})], "sent", "ok"), [send], "", NOW, lambda: [{"id": "c1", "name": "Daniel Okafor"}])
+    b.ask("text Daniel I'm on my way and remind me at 6pm to grab milk"); assert log == [("c1", "I'm on my way")], log
     print("bridle selftest: ok")
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ import base64, datetime as dt, json, os, re, urllib.request
 from difflib import SequenceMatcher
 
 # an approval is the whole message: "ok send it" yes; "ok wait", "send it to Rosa", "send it tomorrow", "yeah no" are not
-APPROVE = re.compile(r"(?i)^\s*(?:(?:y|yes|yep|yeah|sure|ok(?:ay)?|do it|go ahead|send(?: it| that| them)?|approved?|confirm(?:ed)?|please|all of them|both(?: of them)?|sounds good|looks good|perfect|great|go for it|let'?s do it)\b[\s,.!]*)+$")
+APPROVE = re.compile(r"(?i)^\s*(?:(?:y|yes|yep|yeah|sure|ok(?:ay)?|do it|go ahead|send(?: it| that| them)?|approved?|confirm(?:ed)?|please|all of them|both(?: of them)?|sounds good|looks good|perfect|great|go for it|let'?s do it|(?:delete|remove|cancel|clear) (?:it|them|that|both|all(?: of them)?))\b[\s,.!]*)+$")
 DEL_ASK = re.compile(r"(?i)\b(?:delete|remove|cancel|clear|erase|trash)\b[^?]*\?")   # the question a yes answers was about deleting
 NO = re.compile(r"(?i)^\s*(no|nope|don'?t|do not|cancel|stop|wait|never ?mind)\b")
 # first person only: a summary saying "John sent you the invoice" is not a claim
@@ -205,8 +205,9 @@ class Bridle:
         parts = [p for p in SPLIT.split(text) if p.strip()] if not approve else [text]
         replies = []
         for i, p in enumerate(parts):
-            # "text Maya: I'll cancel the order and delete my account" splits mid-message: a send cut short is shown before it goes
-            self.cut = i < len(parts) - 1
+            # "text Maya: I'll cancel the order and delete my account" may split mid-message: when the next part is a delete,
+            # the send before it is shown first. "text Daniel on my way and remind me at 6" is a normal compound and goes.
+            self.cut = i < len(parts) - 1 and bool(re.match(r"(?i)\s*delete\b", parts[i + 1]))
             replies.append(self.ask_one(p, max_steps, approve))
         self.cut = False
         reply = "\n\n".join(r for r in replies if r)
