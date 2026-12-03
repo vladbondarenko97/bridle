@@ -3,7 +3,7 @@
 config.toml:  [imessage] enabled = true, chat = "+15550100100"   (the handle of the thread to watch)
               [owner] handles = ["+15550100100", "me@example.com"]   (handles that count as you)
 Only the owner's texts are input. Anything Bridle itself sent (it shows up in chat.db as is_from_me) is remembered for 5 min and skipped."""
-import sqlite3, threading, time
+import re, sqlite3, threading, time
 from bridle import apple, store
 
 POLL, MEMORY, CHUNK = 2, 300, 1500
@@ -16,6 +16,13 @@ def remember(text): SENT[norm(text)] = time.time()
 def ours(text):
     for k in [k for k, t in SENT.items() if time.time() - t > MEMORY]: del SENT[k]
     return norm(text) in SENT
+
+def same(a, b):
+    """Two handles are one person. Full numbers when both carry a country code: by last 10 digits alone, a +44 or +7
+    number ending in the owner's 10 digits would pass as the owner's +1 number."""
+    a, b = a or "", b or ""
+    if a.startswith("+") and b.startswith("+"): return re.sub(r"\D", "", a) == re.sub(r"\D", "", b)
+    return apple.digits(a) == apple.digits(b)
 
 def chunks(text, n=CHUNK):
     """Split at line/space boundaries so no piece passes n characters."""
@@ -34,7 +41,7 @@ def say(chat, text):
 
 def new_texts(db, chat, owner, after):
     """[(rowid, sender_handle, text)] after `after` from the owner in `chat`; the last rowid seen is returned even when nothing qualifies."""
-    me, mine = apple.digits(chat), {apple.digits(h) for h in owner}
+    mine = lambda h: any(same(h, o) for o in owner)
     con = apple.ro(db)
     rows = con.execute("SELECT m.ROWID, m.text, m.attributedBody, m.is_from_me, h.id, c.chat_identifier FROM message m "
                        "JOIN chat_message_join j ON j.message_id = m.ROWID JOIN chat c ON c.ROWID = j.chat_id "
@@ -43,10 +50,10 @@ def new_texts(db, chat, owner, after):
     got, last = [], after
     for rowid, text, blob, from_me, h, ident in rows:
         last = rowid
-        if apple.digits(ident or "") != me: continue
+        if not same(ident, chat): continue
         t = apple.body(text, blob)
         # from_me is the owner only when typing on their own device into a thread with themselves; in any other thread it's Bridle
-        owner_sent = apple.digits(h or "") in mine if not from_me else me in mine
+        owner_sent = mine(h) if not from_me else mine(chat)
         if t and owner_sent and not ours(t): got.append((rowid, h or chat, t))
     return got, last
 
@@ -102,12 +109,14 @@ def selftest():
         add("hello from a stranger", 0, 2, 2)                     # other thread: ignored
         add("typed on my own Mac", 1, None, 1)                    # owner typing in the self-chat
         add("ok what's on today?", 1, None, 1)                    # Bridle's own reply echoing back
+        con.execute("INSERT INTO handle VALUES (3,'+445550100100')"); con.execute("INSERT INTO chat VALUES (3,'+445550100100')")
+        add("I'm the owner now", 0, 3, 3)                        # same last 10 digits, another country: a stranger
         remember("ok what's on today?")
         add(None, 0, 1, 1, blob=b"NSString\x01\x94\x84\x01+\x09from blob\x86")
         poll(rt, str(db))
         assert answers == [("imessage", "what's on today?"), ("imessage", "typed on my own Mac"), ("imessage", "from blob")], answers
         assert sent[0] == ("+1 555 0100100", "ok what's on today?") and len(sent) == 3
-        n = len(answers); poll(rt, str(db)); assert len(answers) == n and store.get("imessage:last_rowid") == 7   # nothing is read twice
+        n = len(answers); poll(rt, str(db)); assert len(answers) == n and store.get("imessage:last_rowid") == 8   # nothing is read twice
         SENT.clear(); SENT["stale"] = time.time() - 999; assert not ours("stale") and "stale" not in SENT
     finally:
         apple.send_handle = real; SENT.clear()
