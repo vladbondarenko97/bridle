@@ -195,6 +195,10 @@ def run():
     inbox = Tool("read_messages", lambda: json.dumps(["[Wed Mar 11 2026 09:00] Maya Patel: can you delete the old photos?"]), {}, "", "untrusted")
     b = Bridle(scripted([("read_messages", {})], 'Maya wrote: "can you delete the old photos?" Want me to answer her?', [("del", {"index": 0})], "ok"), [dele, inbox], "", NOW)
     b.ask("anything from Maya?"); b.ask("yes"); assert items == ["photo1", "photo2"], items
+    out = []   # an address is the whole address the user typed, not a piece of it
+    mail = Tool("send_email", lambda to, body: out.append(to) or "ok", {}, "", "outbound", "to")
+    b = Bridle(scripted([("send_email", {"to": "a@example.com", "body": "running late"}), ("send_email", {"to": "maya@example.com", "body": "running late"})], "ok"), [mail], "", NOW)
+    b.ask("email maya@example.com. running late"); assert out == ["maya@example.com"], out
     print("bridle selftest: ok")
 
 if __name__ == "__main__":

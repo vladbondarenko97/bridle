@@ -116,7 +116,8 @@ class Bridle:
         said, t = " ".join(words(" ".join(turns))), " ".join(words(text))
         if t: said = said.replace(t, " ")
         raw = " ".join(turns).lower()
-        if "@" in str(rid) and str(rid).lower() in (raw.replace(text.lower(), " ") if text else raw): return None   # an address the user typed
+        if "@" in str(rid) and re.search(rf"(?<![\w.+-]){re.escape(str(rid).lower())}(?![\w-])", raw.replace(text.lower(), " ") if text else raw):
+            return None   # an address the user typed, whole: "a@example.com" isn't in "maya@example.com"
         me = self.contact(rid)
         if not me: return "that recipient isn't in your contacts and you didn't give the address"
         parts = words(re.sub(r"\(.*?\)", "", me["name"]))
