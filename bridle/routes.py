@@ -9,7 +9,7 @@ def now(): return dt.datetime.now()   # a function so tests can pin the clock
 
 POLITE = r"(?:please\s+|can you\s+|could you\s+)?"
 HEAD = rf"^\s*{POLITE}(?:remind me\b|set (?:an? |my )?(?:alarm|reminder|timer)\b|wake me\b|(?:set|start) (?:an? )?(?:[\w-]+ ){{0,2}}timer\b|timer (?:for|of)\b|every\b)"
-STRIP = rf"(?i)^\s*{POLITE}(?:remind me|set (?:an? |my )?(?:alarm|reminder|timer)|wake me(?: up)?|(?:set|start) (?:an? )?timer|timer)\b\s*(?:to|about|that|for|of)?\s*"
+STRIP = rf"(?i)^\s*{POLITE}(?:remind me|set (?:an? |my )?(?:alarm|reminder|timer)|wake me(?: up)?|(?:set|start) (?:an? )?timer|timer)\b\s*(?:(?:to|about|that|for|of)\b\s*)*"
 ASK_ME = re.compile(r"(?i)^(?:send|text|give|tell|show|message)\s+me\b")
 
 @route(HEAD)
@@ -31,7 +31,7 @@ def schedule(rt, conv, m, text):
     scheduler.add("timer" if kind_word == "timer" else "reminder", when, body or default, repeat)
     return scheduler.confirm(head, body if not kind_word or body else "", when, repeat)
 
-@route(r"(?i)^\s*(?:what'?s|what is|what do you have|show( me)?|list)\b.*\b(?:scheduled|reminders|alarms|timers)\b|^\s*(?:my )?(?:reminders|alarms|timers)\s*\??$|\breminders? from you\b")
+@route(r"(?i)^\s*(?:what'?s|what is|what are|what do you have|show( me)?|list)\b.*\b(?:scheduled|reminders|alarms|timers)\b|^\s*(?:my )?(?:reminders|alarms|timers)\s*\??$|\breminders? from you\b")
 def whats_scheduled(rt, conv, m, text):
     jobs = scheduler.list()
     return "Scheduled:\n" + "\n".join(scheduler.describe(j) for j in jobs) if jobs else "Nothing is scheduled."
@@ -103,5 +103,29 @@ def selftest():
     assert ask("what day is it") == "It's Wednesday, March 11, 2026."
     assert ask("what time is it in Tokyo") == "model 4"   # not the local clock
     assert "Reminders and timers" in ask("help") and "\n" in HELP
+    # ported phrasings (fictional): typos, politeness, word orders, and the ones that must fall through to the model
+    config.HOME = Path(tempfile.mkdtemp())
+    rt = Runtime(cfg=config.load(), modules=["bridle.routes", "bridle.scheduler"], chat=scripted(*[f"model {i}" for i in range(12)]))
+    for text, want in [
+        ("Remind me tmrw at 5pm to call Mom", "Reminder set: call Mom — Thu Mar 12, 5:00 PM"),
+        ("please remind me in 2 hrs to check the oven", "Reminder set: check the oven — Wed Mar 11, 12:00 PM"),
+        ("can you remind me every weekday at 8am to take my meds", "Reminder set: take my meds — Thu Mar 12, 8:00 AM, then every weekday"),
+        ("every morning at 7 remind me to meditate", "Reminder set: meditate — Thu Mar 12, 7:00 AM, then every day"),
+        ("set a reminder for 9pm every day to journal", "Reminder set: journal — Wed Mar 11, 9:00 PM, then every day"),
+        ("remind me to water the plants every tuesday night", "Reminder set: water the plants — Tue Mar 17, 8:00 PM, then every Tue"),
+        ("set a timer for 10 mins", "Timer set — Wed Mar 11, 10:10 AM"), ("start a 25 minute timer", "Timer set — Wed Mar 11, 10:25 AM"),
+        ("set an alarm for 6:30am", "Alarm set — Thu Mar 12, 6:30 AM"),
+    ]: assert rt.handle("test", "me", text) == want, (text, want)
+    for i, text in enumerate(["remind me 30 min before the meeting monday", "remind me when i get home to take out the trash",
+                              "remind me later to water the plants", "remind me to call the dentist", "set alarm 7"]):   # no time we can trust: the model asks
+        assert rt.handle("test", "me", text) == f"model {i}", text
+    assert rt.handle("test", "me", "what are my timers").startswith("Scheduled:") and rt.handle("test", "me", "my alarms?").startswith("Scheduled:")
+    assert rt.handle("test", "me", "cancel my plants reminder") == "Cancelled: water the plants — Tue Mar 17, 8:00 PM"
+    assert rt.handle("test", "me", "delete the oven reminder") == "Cancelled: check the oven — Wed Mar 11, 12:00 PM"
+    assert rt.handle("test", "me", "stop the timer").startswith("Which one?") and rt.handle("test", "me", "cancel reminder 99").startswith("I don't see")
+    assert [rt.handle("test", "me", t) for t in ("what's the time?", "what time is it now?")] == ["It's 10:00 AM."] * 2
+    assert rt.handle("test", "me", "what's today's date") == rt.handle("test", "me", "what is the day") == "It's Wednesday, March 11, 2026."
+    assert rt.handle("test", "me", "what can you do?") == rt.handle("test", "me", "help?") == HELP
+    assert rt.handle("test", "me", "help me with my taxes") == "model 5"   # a real request is not the help menu
     config.HOME, globals()["now"] = old_home, old_now
     print("routes selftest: ok")

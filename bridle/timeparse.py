@@ -14,7 +14,7 @@ UNIT = r"(seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?)\b"
 SECS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
 DURATIONS = [re.compile(rf"\bin\s+({NUM})\s*{UNIT}(\s+and\s+a\s+half)?", re.I),
              re.compile(rf"\b({NUM})\s*{UNIT}(\s+and\s+a\s+half)?\s+from\s+now\b", re.I)]
-CLOCK = re.compile(r"(?P<at>\bat\s+|@\s*)?\b(?P<h>\d{1,2})(?::(?P<m>\d{2}))?(?:\s*(?P<ap>[ap]\.?m\b\.?))?(?P<oc>\s*o'?clock\b)?(?![\w/:%])", re.I)
+CLOCK = re.compile(r"(?P<at>\bat\s+|@\s*)?\b(?P<h>\d{1,2})(?::(?P<m>\d{2}))?(?:\s*(?P<ap>[ap]\.?m\b\.?))?(?P<oc>\s*o'?clock\b)?(?![\w/:%]|\.\d)", re.I)   # "at 4.50 each" is a price
 ORD = {"first": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4, "last": -1}
 POD = {"morning": (9, "am"), "afternoon": (15, "pm"), "evening": (18, "pm"), "night": (20, "pm"), "tonight": (20, "pm")}
 
@@ -39,6 +39,7 @@ def next_time(prev, repeat, after=None, dom=None):
 def parse(text, now, prefer=None):
     """prefer="am"/"pm" settles a bare hour the way the caller knows best (an alarm at 6:30 means morning)."""
     now = now.replace(microsecond=0); today = now.date(); s = text
+    if re.search(r"(?i)\b(?:\d+\s*(?:min|mins|minutes?|m|hours?|hrs?)|an?\s+(?:hour|minute))\s+(?:before|after|prior|early|earlier|ahead)\b", s): return None   # offset from an event we can't see
     def take(rx):
         nonlocal s
         if not (m := re.search(rx, s, re.I)): return None
@@ -56,8 +57,10 @@ def parse(text, now, prefer=None):
     rep = dom = wnum = tod = pod = None; cands = []; ctx = prefer; delta = None
     # --- repeats
     if take(r"\b(?:every\s*day|daily|each\s+day)\b"): rep = "daily"
+    elif (m := take(r"\bevery\s+(morning|afternoon|evening|night)\b")): rep, pod = "daily", m.group(1).lower()
     elif take(r"\b(?:every\s+weekday|(?:on\s+)?weekdays)\b"): rep = "weekdays"
-    elif (m := take(rf"\bevery\s+(?:week\s+on\s+)?({WD}(?:\s*(?:,|and|&)\s*(?:and\s+)?{WD})*)\b")):
+    elif (m := take(rf"\bevery\s+(?:week\s+on\s+)?({WD}(?:\s*(?:,|and|&)\s*(?:and\s+)?{WD})*)\b(?:\s+(morning|afternoon|evening|night)\b)?")):   # "every tuesday night"
+        pod = (m.group(2) or "").lower() or None
         rep = "weekly:" + ",".join(ABBR[i] for i in sorted({day_index(x) for x in re.findall(rf"\b{WD}\b", m.group(1), re.I)}))
     elif take(r"\b(?:every\s+month|monthly)\b"): rep = "monthly"
     elif take(r"\b(?:every\s+week|weekly)\b"): rep = "weekly"
@@ -193,6 +196,47 @@ def selftest():
         ("remind me at 5pm to call mom", "2026-03-11 17:00", None, "remind me to call mom"),
         ("on friday at 3pm email Kim", "2026-03-13 15:00", None, "email Kim"),
         ("remind me to call mom in 10 minutes", "2026-03-11 10:10", None, "remind me to call mom"),
+        # ported phrasings: typos, word orders, abbreviations, politeness, recurring wordings (fictional content)
+        ("remind me tmrw at 5pm to call Priya", "2026-03-12 17:00", None, "remind me to call Priya"),
+        ("remind me 5pm tmrw to call Priya", "2026-03-12 17:00", None, "remind me to call Priya"),
+        ("tmrw at 5", "2026-03-12 17:00"), ("remind me tmr at 8am to stretch", "2026-03-12 08:00", None, "remind me to stretch"),
+        ("notify me at 3pm tmrw to call the dentist", "2026-03-12 15:00", None, "notify me to call the dentist"),
+        ("remind me in 2 hrs to check the oven", "2026-03-11 12:00", None, "remind me to check the oven"),
+        ("remind me in 2 minutes to check the oven", "2026-03-11 10:02", None, "remind me to check the oven"),
+        ("remind me in 30 mins to stretch", "2026-03-11 10:30", None, "remind me to stretch"),
+        ("stretch reminder in 30 minutes", "2026-03-11 10:30", None, "stretch reminder"),
+        ("timer in 10 mins", "2026-03-11 10:10"), ("timer in 1.5 hours", "2026-03-11 11:30"),
+        ("remind me to take the trash out tonight", "2026-03-11 20:00", None, "remind me to take the trash out"),
+        ("remind me at 7 tonight to take out the trash", "2026-03-11 19:00", None, "remind me to take out the trash"),
+        ("dont not remind me to call Grandma at 5pm", "2026-03-11 17:00", None, "dont not remind me to call Grandma"),
+        ("Tomorrow at 9, remind me to call Mom.", "2026-03-12 09:00", None, "remind me to call Mom"),
+        ("friday, remind me to pay rent", "2026-03-13 09:00", None, "remind me to pay rent"),
+        ("remind me fri to call the bank", "2026-03-13 09:00", None, "remind me to call the bank"),
+        ("fri remind me to call the bank", "2026-03-13 09:00", None, "remind me to call the bank"),
+        ("monday at 8am", "2026-03-16 08:00"), ("next tuesday at 2pm", "2026-03-17 14:00"),
+        ("remind me the day after tomorrow at noon to submit the report", "2026-03-13 12:00"),
+        ("remind me day after tomorrow @ noon to submit the report", "2026-03-13 12:00"),
+        ("remind me 2 days from now at noon to submit the report", "2026-03-13 12:00"),
+        ("remind me on the 15th to pay the mortgage", "2026-03-15 09:00", None, "remind me to pay the mortgage"),
+        ("remind me to pay rent on the 1st", "2026-04-01 09:00", None, "remind me to pay rent"),
+        ("set an alarm for 6:30am", "2026-03-12 06:30"), ("6:30am alarm set", "2026-03-12 06:30"),
+        ("remind me daily at 8 to take meds", "2026-03-12 08:00", "daily", "remind me to take meds"),
+        ("remind me daily at 9pm to journal", "2026-03-11 21:00", "daily", "remind me to journal"),
+        ("remind me 9pm daily to journal", "2026-03-11 21:00", "daily"), ("set a reminder for 7am daily to meditate", "2026-03-12 07:00", "daily"),
+        ("text Maya good morning every day at 7am", "2026-03-12 07:00", "daily", "text Maya good morning"),
+        ("remind me every weekday at 8am to take my meds", "2026-03-12 08:00", "weekdays", "remind me to take my meds"),
+        ("every morning at 7", "2026-03-12 07:00", "daily"), ("remind me to meditate every morning at 7", "2026-03-12 07:00", "daily", "remind me to meditate"),
+        ("every evening at 6pm", "2026-03-11 18:00", "daily"),
+        ("remind me to take out the trash every tuesday night", "2026-03-17 20:00", "weekly:tue", "remind me to take out the trash"),
+        ("every monday at 4pm remind me to stretch", "2026-03-16 16:00", "weekly:mon", "remind me to stretch"),
+        ("set up a weekly reminder every monday at 9am to water the plants", "2026-03-16 09:00", "weekly:mon"),
+        ("every monday at 9am remind me to pay rent", "2026-03-16 09:00", "weekly:mon", "remind me to pay rent"),
+        ("remind me 30 min before the meeting monday", None), ("remind me an hour before my dentist appointment", None),
+        ("friday 6pm gym, remind me 30 mins early", None), ("put gym on my calendar friday 6pm and remind me 30 min before", None),
+        ("remind me when i get home to take the trash out", None), ("remind me later to water the plants", None),
+        ("remind me to call the dentist", None), ("remind me every minute for 3 minutes to stretch", None),
+        ("if i buy 3 coffees at 4.50 each how much", None), ("whats 15% of 80", None), ("am i free this weekend", None),
+        ("how many days until new years", None), ("whats the eta if i leave now and its 20 min away", None),
     ]
     for row in T:
         text, want, rep, rest = (*row, None, None)[:4]
@@ -200,8 +244,9 @@ def selftest():
         if want is None: assert got is None, (text, got); continue
         assert got and got[0].strftime("%Y-%m-%d %H:%M") == want and got[1] == rep, (text, got, want, rep)
         if rest is not None: assert got[2] == rest, (text, got[2])
-    assert len(T) >= 40
+    assert len(T) >= 100
     assert parse("at 6:30", now, prefer="am")[0] == dt.datetime(2026, 3, 12, 6, 30)   # an alarm means morning
+    assert parse("wake me up at 7", now, prefer="am")[0] == dt.datetime(2026, 3, 12, 7, 0)
     D = dt.datetime
     assert next_time(D(2026, 1, 31, 8), "monthly", D(2026, 1, 31, 8), 31) == D(2026, 2, 28, 8)   # short months clamp...
     assert next_time(D(2026, 2, 28, 8), "monthly", D(2026, 2, 28, 8), 31) == D(2026, 3, 31, 8)   # ...and snap back
