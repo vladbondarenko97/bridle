@@ -106,14 +106,15 @@ class Bridle:
         ws = words(self.body(tool, args))
         return (tuple(str((self.contact(r) or {}).get("id", r)) for r in self.rids(tool, args)), " ".join([w for w in ws if w not in FILLER] or ws))
 
-    def recipient_problem(self, rid, text=""):
+    def recipient_problem(self, rid, text="", turns=None):
         """None if the user named this recipient unambiguously in the conversation, else a question for the user.
         The message's own words name no one: "text Maya: I will be late" doesn't name Will Smith."""
         if rid in (None, ""): return "no recipient was given"
         people = self.contacts() if self.contacts else []
-        said, t = " ".join(words(" ".join(self.user_turns))), " ".join(words(text))
+        turns = self.user_turns if turns is None else turns
+        said, t = " ".join(words(" ".join(turns))), " ".join(words(text))
         if t: said = said.replace(t, " ")
-        raw = " ".join(self.user_turns).lower()
+        raw = " ".join(turns).lower()
         if "@" in str(rid) and str(rid).lower() in (raw.replace(text.lower(), " ") if text else raw): return None   # an address the user typed
         me = self.contact(rid)
         if not me: return "that recipient isn't in your contacts and you didn't give the address"
@@ -148,7 +149,9 @@ class Bridle:
             # sent as-is only when the user asked to SEND their own words ("text Maya: ..."), not "write/draft a text saying ..."
             # only asks not yet carried out count: "text Maya love you" doesn't also let "love you" go to John, or go twice
             turns = self.user_turns[max(len(self.user_turns) - 3, self.done):]
-            asked_send = any(SEND_ASK.match(s) for u in turns for s in re.split(r"(?<=[.?!\n])\s*", u))   # "text John ..." then "John Chen"; "options...\n\nsend 2 to Daniel"
+            asks = [i for i, u in enumerate(turns) if any(SEND_ASK.match(s) for s in re.split(r"(?<=[.?!\n])\s*", u))]   # "text John ..." then "John Chen"; "options...\n\nsend 2 to Daniel"
+            # and they name this person from the ask on: "read John Chen's messages and text Maya ..." doesn't let John's message redirect it to him
+            asked_send = asks and not any(self.recipient_problem(r, text, turns[asks[-1]:]) for r in rids)
             shown = (APPROVE.match(self.user_turns[-1]) and " ".join(words(text)) in " ".join(words(self.last_reply))   # he OK'd the draft he was shown
                      and all(self.shown_to(r) for r in rids))
             if not ((dictated(text, turns) and asked_send and not self.cut) or shown):
