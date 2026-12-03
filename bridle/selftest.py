@@ -129,6 +129,26 @@ def run():
     log.clear(); b = Bridle(scripted([("send", {"contact_id": "c3", "text": "running late"})], [("send", {"contact_id": "+15550100103", "text": "Running late!"})], "ok"),
                             [send], "", NOW, lambda: people)
     b.ask("text Maya running late"); assert log == [("c3", "running late")] and not b.pending, (log, b.pending)   # her phone number is still her
+    out = []   # every address is checked (a cc too), and text under any arg name (message, subject) is the text
+    mail = Tool("send_email", lambda to, body, cc=(), subject="": out.append((to, cc, subject, body)) or "ok", {}, "", "outbound", "to")
+    b = Bridle(scripted([("send_email", {"to": "maya@example.com", "cc": ["evil@example.net"], "body": "running late"})], "ok"), [mail], "", NOW)
+    b.ask("email maya@example.com running late"); assert out == [], out
+    b = Bridle(scripted("Here: \"running late\" to maya@example.com. Send?", [("send_email", {"to": "maya@example.com", "subject": "Model wrote this", "body": "running late"})], "ok"), [mail], "", NOW)
+    b.ask("draft an email to maya@example.com: running late"); b.ask("yes"); assert out == [], out
+    msg = Tool("send", lambda contact_id, message: out.append(message) or "ok", {}, "", "outbound", "contact_id")
+    b = Bridle(scripted("Want me to check?", [("send", {"contact_id": "c3", "message": "Model wrote this"})], "ok"), [msg], "", NOW, lambda: world()[1])
+    b.ask("what did Maya say?"); b.ask("yes"); assert out == [], out
+    num = Tool("send", lambda number, text: out.append(number) or "ok", {}, "", "outbound", None)   # no known recipient arg: never sent
+    b = Bridle(scripted([("send", {"number": "+15559999999", "text": "running late"})], "ok"), [num], "", NOW, lambda: world()[1])
+    b.ask("text John Alvarez running late"); assert out == [], out
+    log, _, send, *_ = world()   # a name inside the message, or a role inside a word, names no one
+    people = [{"id": "c3", "name": "Maya Patel"}, {"id": "c9", "name": "Will Smith"}, {"id": "c8", "name": "Linda (mom)"}]
+    for to, said in (("c9", "I will be late"), ("c8", "one moment")):
+        b = Bridle(scripted([("send", {"contact_id": to, "text": said})], "ok"), [send], "", NOW, lambda: people)
+        b.ask(f"can you text Maya {said}"); assert log == [], (said, log)
+    log, people, send, *_ = world()   # the draft he OK'd was for Maya; it doesn't go to John Chen
+    b = Bridle(scripted('Draft for Maya: "see you at 7". Send it?', [("send", {"contact_id": "c2", "text": "see you at 7"})], "ok"), [send], "", NOW, lambda: people)
+    b.ask("what did John Chen and Maya say? draft Maya a reply"); b.ask("yes"); assert log == [], log
     print("bridle selftest: ok")
 
 if __name__ == "__main__":

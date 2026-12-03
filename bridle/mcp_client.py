@@ -11,10 +11,9 @@ Effect of each tool (override with `effects={"tool_name": ("outbound", "to")}`):
                                   isn't read-only is destructive unless it says otherwise.
 Results from every MCP tool are treated as untrusted (other people's text, web pages, files)."""
 import itertools, json, re, subprocess, threading
-from bridle.agent import Tool
+from bridle.agent import Tool, RCPT as RECIPIENT
 
 SEND = re.compile(r"(?i)(^|_)(send|post|reply|message|email|text|dm|publish|share|forward|invite)(_|$)")
-RECIPIENT = ("to", "recipient", "recipients", "contact_id", "contact", "chat_id", "channel", "channel_id", "user_id", "email", "phone", "handle")
 
 class StdioMCP:
     def __init__(self, cmd, env=None):
