@@ -111,6 +111,13 @@ def run():
     items = ["a", "b"]   # a yes to "Anything else?" is not a yes to a delete
     dele = Tool("del", lambda index: items.pop(index), {}, "", "destructive")
     b = Bridle(scripted("Anything else?", [("del", {"index": 0})], "ok"), [dele], "", NOW); b.ask("thanks"); b.ask("ok"); assert items == ["a", "b"], items
+    log, people, send, *_ = world()   # a compound's later part never approves its own draft: the user hasn't seen it
+    b = Bridle(scripted([("send", {"contact_id": "c3", "text": "Composed words never shown"})], "ok", [("send", {"contact_id": "c3", "text": "Composed words never shown"})], "ok"), [send], "", NOW, lambda: people)
+    r = b.ask("draft a reply to Maya and send it"); assert log == [] and r.count("Composed words never shown") == 1, (log, r)
+    log, people, send, *_ = world()   # the reply shows one draft and two are held: code lists both, and "I've sent" is not left standing
+    b = Bridle(scripted([("send", {"contact_id": "c3", "text": "see you at 7"}), ("send", {"contact_id": "c2", "text": "you're fired"})], "I've sent \"see you at 7\" to Maya."),
+               [send], "", NOW, lambda: people)
+    r = b.ask("reply to Maya, and to John Chen"); assert log == [] and "I've sent" not in r and "John Chen: \"you're fired\"" in r, r
     print("bridle selftest: ok")
 
 if __name__ == "__main__":

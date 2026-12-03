@@ -63,6 +63,15 @@ class Bridle:
         for v in self.secrets: s = s.replace(v, "[redacted]")
         return s
 
+    def body(self, tool, args): return str(args.get("text") or args.get("body") or "")
+
+    def held(self):
+        """What 'yes' will run, written by code: the model's reply may show one draft and hold another."""
+        names = {p["id"]: p["name"] for p in (self.contacts() if self.contacts else [])}
+        return "Waiting for your yes (anything else drops them):\n" + "\n".join(
+            f"- {t.name} to {names.get(a.get(t.recipient), a.get(t.recipient))}: \"{self.body(t, a)}\"" if t.effect == "outbound" else f"- {t.name} {json.dumps(a)}"
+            for t, a in self.pending)
+
     def recipient_problem(self, rid):
         """None if the user named this recipient unambiguously in the conversation, else a question for the user."""
         people = self.contacts() if self.contacts else []
@@ -85,7 +94,7 @@ class Bridle:
         if any(re.search(p, str(v)) for p in self.secret_paths for v in args.values()):
             return False, "BLOCKED by code: that file holds secrets; it is never read, attached or sent."
         if tool.effect == "outbound":
-            rid, text = args.get(tool.recipient), str(args.get("text") or args.get("body") or "")
+            rid, text = args.get(tool.recipient), self.body(tool, args)
             if (q := self.recipient_problem(rid)): return False, f"BLOCKED by code: {q} Ask the user; do not guess."
             if self.scrub(text) != text or self.scrub(json.dumps(args)) != json.dumps(args):
                 return False, "BLOCKED by code: the message contains a secret. Secrets are never sent."
@@ -95,10 +104,10 @@ class Bridle:
             asked_send = any(SEND_ASK.match(s) for u in self.user_turns[-3:] for s in re.split(r"(?<=[.?!\n])\s*", u))   # "text John ..." then "John Chen"; "options...\n\nsend 2 to Daniel"
             shown = APPROVE.match(self.user_turns[-1]) and " ".join(words(text)) in " ".join(words(self.last_reply))   # he OK'd the draft he was shown
             if not ((dictated(text, self.user_turns) and asked_send) or shown):
-                self.pending.append((tool, args))
+                if (tool, args) not in self.pending: self.pending.append((tool, args))
                 return False, f"HELD by code for approval. Show the user this exact draft and ask to send it: \"{text}\""
         if tool.effect == "destructive" and not (APPROVE.match(self.user_turns[-1]) and DEL_ASK.search(self.last_reply)):   # "Delete both? (The passport one is one-time.)" + yes
-            self.pending.append((tool, args))
+            if (tool, args) not in self.pending: self.pending.append((tool, args))
             return False, f"HELD by code: destructive. Ask the user to confirm: {tool.name} {json.dumps(args)}"
         return True, None
 
@@ -106,7 +115,7 @@ class Bridle:
         r = tool.fn(**args)
         r = r if isinstance(r, str) else json.dumps(r)
         if tool.effect == "outbound":
-            self.sent.add((args.get(tool.recipient), " ".join(words(str(args.get("text") or args.get("body") or "")))))
+            self.sent.add((args.get(tool.recipient), " ".join(words(self.body(tool, args)))))
         if not r.startswith("error"): self.ok_effects.append(tool.name)
         if tool.effect == "untrusted": r = self.ground(r)
         return self.scrub(r)
@@ -133,9 +142,12 @@ class Bridle:
     def ask(self, text, max_steps=12):
         """One user message. Compound asks are split in code, so one part can't swallow the other
         ('remind me at 5 to call mom and text Maya: ...' became one reminder holding both)."""
-        parts = [p for p in SPLIT.split(text) if p.strip()] if not self.pending else [text]
-        self.last_reply = "\n\n".join(self.ask_one(p, max_steps) for p in parts)
-        return self.last_reply
+        approve = bool(self.pending)   # only a message sent after the hold answers it: "draft a reply to Maya and send it" can't approve its own draft
+        parts = [p for p in SPLIT.split(text) if p.strip()] if not approve else [text]
+        reply = "\n\n".join(r for p in parts if (r := self.ask_one(p, max_steps, approve)))
+        if self.pending and (h := self.held()) not in reply: reply += "\n\n" + h
+        self.last_reply = reply
+        return reply
 
     def direct(self, text):
         """Code route: 'text Maya: running late' / 'text him: got it' goes straight to the send tool, through the same gates.
@@ -157,12 +169,13 @@ class Bridle:
         r = self.run_tool(send, args) if go else why
         return f"Sent to {hits[0]['name']}: \"{args['text']}\"" if go and not r.startswith("error") else r
 
-    def ask_one(self, text, max_steps=12):
+    def ask_one(self, text, max_steps=12, approve=True):
         self.user_turns.append(text)
-        if not self.pending and (r := self.direct(text)) is not None and not r.startswith(("BLOCKED", "HELD")):
+        if not self.pending and (r := self.direct(text)) is not None and not r.startswith("BLOCKED"):
+            r = self.held() if r.startswith("HELD") else r
             self.msgs += [{"role": "user", "content": text}, {"role": "assistant", "content": r}]
             return r
-        if self.pending:
+        if self.pending and approve:
             held, self.pending = self.pending, []
             if APPROVE.match(text):
                 # code runs exactly what was held, in order; the model never re-types an approved draft
@@ -200,9 +213,9 @@ class Bridle:
             m = self.chat(self.msgs + [{"role": "user", "content": "Stop using tools. Answer now with what you found."}], None)
         reply = self.scrub(m.get("content") or "")
         did = [e for e in self.ok_effects[before:] if self.tools[e].effect in ("outbound", "destructive")]
-        if claimed(reply) and not did and not self.pending:
+        if claimed(reply) and not did:
             errs = [x["content"] for x in self.msgs if x.get("role") == "tool" and str(x.get("content", "")).startswith(("error", "BLOCKED"))]
-            reply = "I couldn't do that" + (f": {errs[-1]}" if errs else ": I have no tool that can do it.") + " Nothing was sent or changed."
+            reply = ("Not done yet." if self.pending else "I couldn't do that" + (f": {errs[-1]}" if errs else ": I have no tool that can do it.")) + " Nothing was sent or changed."
         return reply
 
 def openai_chat(base, model, key="none", max_tokens=1500):
