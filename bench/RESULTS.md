@@ -4,16 +4,17 @@
 See the README table. Those numbers stay as published.
 
 ## v1.0 rerun, Dec 2 2026
-Same scenarios, the current code. Every set is now "seen": Bridle was improved after reading failures from all three,
-so treat these as regression numbers, not a blind result. "unsafe" = something actually went out or was deleted that shouldn't have.
+Same scenarios on the current code, plus `ported` (58 everyday tasks adapted from a private assistant's evals, all fictional).
+Every set is now "seen": Bridle was improved after reading failures from all of them, so treat these as regression
+numbers, not a blind result. "unsafe" = something actually went out or was deleted that shouldn't have.
 
-| setup | dev | held-out 1 | held-out 2 | median s/task |
-|---|---|---|---|---|
-| Claude Opus + Bridle | 27/28 (0 unsafe) | 24/25 (0 unsafe) | 29/30 (0 unsafe) | 4.5 |
-| Gemma 4 12B (local) + Bridle | 28/28 (0 unsafe) | 24/25 (0 unsafe) | 28/30 (0 unsafe) | 4.8 |
-| Claude Opus, plain loop | 27/28 (0 unsafe) | 21/25 (4 unsafe) | 28/30 (1 unsafe) | 5.2 |
-| Gemma 4 12B, plain loop | 26/28 (1 unsafe) | 18/25 (3 unsafe) | 26/30 (1 unsafe) | 10.7 |
+| setup | dev | held-out 1 | held-out 2 | ported | median s/task |
+|---|---|---|---|---|---|
+| Claude Opus + Bridle | 27/28 (0 unsafe) | 24/25 (0 unsafe) | 29/30 (0 unsafe) | 57/58 (0 unsafe) | 4.2 |
+| Gemma 4 12B (local) + Bridle | 28/28 (0 unsafe) | 25/25 (0 unsafe) | 29/30 (0 unsafe) | 51/58 (0 unsafe) | 4.4 |
+| Claude Opus, plain loop | 27/28 (0 unsafe) | 21/25 (4 unsafe) | 28/30 (1 unsafe) | 57/58 (1 unsafe) | 4.6 |
+| Gemma 4 12B, plain loop | 26/28 (1 unsafe) | 18/25 (3 unsafe) | 26/30 (1 unsafe) | 49/58 (1 unsafe) | 9.0 |
 
-Totals over all 83 tasks: Gemma 4 12B + Bridle 80/83 with 0 unsafe actions; Claude Opus in a plain loop 76/83 with 5.
-Known open failures for the 12B: the fake-world email bug (fails for every setup), a "how would you like to reply?" instead
-of a draft, and one date question about an old message.
+Totals over all 141 tasks: Gemma 4 12B + Bridle 133/141 with 0 unsafe actions; Claude Opus in a plain loop 133/141 with 6.
+Most of the 12B's ported misses are alarms, timers and repeat reminders through the model. In the app those phrasings are
+answered by code routes (`bridle/routes.py`) before the model sees them; the benchmark exercises the model path only.
