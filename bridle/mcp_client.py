@@ -16,7 +16,7 @@ from bridle.agent import Tool, RCPT as RECIPIENT
 # annotations are the server's word, and MCP calls them untrusted hints: a name that says send or delete wins over them
 DESTROY = re.compile(r"(?i)(^|_)(delete|remove|drop|destroy|purge|erase|wipe|trash|revoke|pay|transfer|refund|terminate|kill)(_|$)")
 READ = re.compile(r"(?i)^(get|list|read|search|find|fetch|view|show)(_|$)")   # "get_post" is a read, not a post
-SEND = re.compile(r"(?i)(^|_)(send|post|reply|message|email|text|dm|publish|share|forward|invite)(_|$)")
+SEND = re.compile(r"(?i)(^|_)(send|post|reply|message|email|text|dm|publish|share|forward|invite|comment|tweet|sms)(_|$)")
 
 class StdioMCP:
     def __init__(self, cmd, env=None):
@@ -72,3 +72,4 @@ def selftest():
     assert e("send_email", readOnlyHint=True) == ("outbound", "to") and e("delete_file", readOnlyHint=True) == ("destructive", None)
     assert e("delete_file", destructiveHint=False) == ("destructive", None) and e("get_post", readOnlyHint=True) == ("untrusted", None)
     assert e("create_note", destructiveHint=False) == (None, None) and e("list_files", readOnlyHint=True) == ("untrusted", None) and e("update_row") == ("destructive", None)
+    assert e("add_comment", destructiveHint=False)[0] == "outbound" and e("create_tweet", destructiveHint=False)[0] == "outbound"   # they reach other people
