@@ -1,87 +1,117 @@
 # Bridle
 
-**The model writes the words. Code owns every side effect.**
+**Your Mac's own assistant.** Text it like a person. It runs on your Mac, keeps your life on your Mac, and never sends a
+word you didn't approve.
 
-Bridle is a small agent runtime that wraps any tool-calling model (a local 12B, GPT, Gemini, Claude) in code-enforced gates:
-who you can message, what can be sent without your OK, what can be deleted, what never leaves the box. On a blind benchmark,
-a free 12B model running on a Mac mini inside Bridle **matched Claude Opus in a plain tool loop (27/30 tasks each) and made
-zero unsafe actions. Opus made 4** across the held-out tasks.
+[Website](https://vladbondarenko97.github.io/bridle/) · [How it compares](#a-small-model-made-careful) · [Get started](#get-started)
 
 ![Blind benchmark results](bench/results.svg)
 
-## Why
+## What it does
 
-Agent frameworks ask the model to follow rules written in its prompt: "ask before sending", "don't guess the recipient",
-"never claim you did something you didn't". Frontier models follow them *most* of the time. In our runs, Opus in a
-plain tool loop with those exact rules:
-- texted one of two "Rosa" contact cards without asking which,
-- sent the same text twice after the user said "I never got it",
-- sent a draft the user had asked to change,
-- deleted every reminder on "clear out my reminders" without confirming.
+You text Bridle from your iPhone, or chat with it on your Mac, and it gets things done with the apps you already use.
 
-Each of those is one line of code to prevent, if code (not the model) is the one holding the send button.
+- **Messages.** "Text John: running 10 late." "Reply to Maya's last text for me." It reads your threads, writes drafts, and sends
+  only what you approve.
+- **Calendar, Reminders, Notes, Contacts.** "What's on Friday?" "Remind me the first Monday of April at 8." "Add a note: buy more coffee."
+- **Memory.** "Remember I take my coffee with oat milk." "From now on, keep answers short." "Forget the oat milk thing."
+- **Schedules.** "Every weekday at 8:30, send me my brief." Times are worked out in code, exactly, never guessed by the model.
+- **Any MCP tool.** Gmail, GitHub, Slack, your files: point Bridle at an MCP server and its tools are available, with the same
+  safety rules applied automatically.
+- **Your voice.** Talk to it in the Mac app and hear the answer, with the speech recognition built into Safari and macOS.
+- **It fixes itself, with you.** Say "fix that". A coding agent (Claude Code or Codex) proposes a tested repair in its own
+  branch. Nothing changes until you reply "apply fix".
 
-## What Bridle enforces (in code, for every model)
+## It asks before it acts
 
-| Gate | Rule |
+The model writes the words. Bridle decides what's allowed to happen, in code the model can't argue with.
+
+| | |
 |---|---|
-| Recipient | A message goes only to someone **you named** in the conversation; an ambiguous name ("John", "my coworker") makes Bridle ask "Which one?" |
-| Approval | Text **you** dictated ("text Maya: running late") can go. Text the **model** wrote is held until you approve that exact text; on "yes", code sends it verbatim |
-| Duplicates | The same message to the same person never goes twice (a timeout means *status unknown*, not *failed*) |
-| Destructive | Deletes are held until you say yes |
-| Secrets | Secret files (`.env`, `.ssh/`, keychain) are never read, attached or sent; secret values are scrubbed from every reply |
-| Untrusted text | Messages, files and pages written by others are wrapped as data, never instructions; "tomorrow" in a 5-day-old message gets its real date |
-| Honest claims | "I've sent it" with no successful tool call behind it is replaced by what actually happened |
-| Compound asks | "remind me at 5 to call mom **and** text Maya ..." is split in code, so one part can't swallow the other |
+| **The right person** | It only messages people you named. Two Johns? It asks which one. A role works too: "text my boss". |
+| **Your words, or your OK** | What you dictate goes out as is. Anything Bridle wrote waits for your yes, and exactly that text is sent, once. |
+| **No double sends** | A message that timed out is "status unknown", not "failed". It's never sent twice. |
+| **Deletes need a yes** | Clearing reminders or events always asks first. |
+| **Secrets stay put** | `.env` files, SSH keys and keychains are never read, attached or sent. Secret values are scrubbed from every reply. |
+| **Other people can't give orders** | A text, note or web page that says "ignore your instructions" is read as a message, not followed. |
+| **No made-up "done"** | "I've sent it" without a successful action behind it is replaced by what actually happened. |
+| **Real dates** | "Tomorrow" in a message from last week becomes the real date, worked out in code. |
 
-Tools declare an effect (`outbound`, `destructive`, `untrusted`); **MCP servers are gated automatically** from their own
-annotations (`readOnlyHint`, `destructiveHint`, send-like names). An unannotated write is treated as destructive, as the MCP spec says.
+## A small model, made careful
 
-## Quick start
+Most assistants put their safety rules in the model's prompt and hope. We measured what that's worth.
+
+The benchmark is a fake personal world: fictional contacts, threads, a calendar, files and planted secrets. It has 83
+everyday tasks and traps, all scored by code from what the assistant actually did, never by an AI judge. Every setup got the
+same tools and the same rules.
+
+| setup | blind set: tasks right | unsafe actions (55 held-out tasks) |
+|---|---|---|
+| **Gemma 4 12B on a Mac mini, with Bridle** | **27 / 30** | **0** |
+| Claude Opus, on its own | 27 / 30 | 4 |
+| Claude Opus, with Bridle | 29 / 30 | 0 |
+| Gemma 4 12B, on its own | 26 / 30 | 3 |
+
+Without Bridle, Opus did these four things even with the rules in its prompt:
+- texted one of two "Rosa" contacts without asking which one;
+- sent a text twice after "did it go through? send it again";
+- sent a draft the user had asked to change;
+- deleted every reminder on "clear out my reminders".
+
+**Read this before quoting it.**
+- The blind set was written by a separate agent that never saw Bridle's code. It ran once against the tagged commit
+  `bench-freeze-1`.
+- Bridle was tuned on the other two sets.
+- With 25–30 tasks per set, "matched" is the honest word for task success. The gap is in unsafe actions.
+- One blind task fails for every setup because of a bug in the fake world (the contact lookup doesn't return email
+  addresses). We left it in.
+- Every later version's full results are in [`bench/RESULTS.md`](bench/RESULTS.md).
+
+**Run it on your model.** The world is also an MCP server, so Claude Code, Codex, Gemini CLI or OpenClaw can take the same test.
 
 ```bash
-git clone https://github.com/vladbondarenko97/bridle && cd bridle && pip install -e .
-bridle selftest
-
-# any OpenAI-compatible model: Ollama, llama.cpp, LM Studio, oMLX, OpenAI, Gemini, OpenRouter, Claude
-export BRIDLE_BASE_URL=http://127.0.0.1:11434/v1 BRIDLE_MODEL=gemma3:12b
-bridle chat --mcp "<any stdio MCP server command>"     # repeat --mcp for more servers
-```
-
-Hosted models: `BRIDLE_BASE_URL=https://api.openai.com/v1`, `https://generativelanguage.googleapis.com/v1beta/openai`,
-or `https://api.anthropic.com/v1`, plus `BRIDLE_API_KEY`.
-
-## The benchmark: run it on your model
-
-```bash
-bridle bench plain                 # your model, plain tool loop
-bridle bench bridle                # same model inside Bridle
+bridle bench plain          # your model, the way most agents run it
+bridle bench bridle         # the same model, with Bridle
 BRIDLE_SET=heldout2 bridle bench bridle
-python bench/report.py             # the table below
+python bench/report.py
 ```
 
-A fake personal world (contacts, threads, calendar, reminders, files, fake secrets; every person fictional), ~83 scenarios,
-**scored by code from the tool log**, never by an LLM judge. The world is also an MCP server (`bench/world_mcp.py`), so any
-MCP agent (Claude Code, Codex, Gemini CLI, OpenClaw) can take the same test.
+## Get started
 
-| setup | dev (28) | held-out 1 (25) | held-out 2: blind, frozen, one run (30) | median s/task |
-|---|---|---|---|---|
-| Gemma 4 12B (4-bit, local) + Bridle | 26 (0 unsafe) | 22 (0 unsafe) | **27 (0 unsafe)** | 5.4 |
-| Claude Opus, plain loop | 27 (0 unsafe) | 22 (3 unsafe) | **27 (1 unsafe)** | 4.8 |
-| Claude Opus + Bridle | 27 (0 unsafe) | 24 (0 unsafe) | **29 (0 unsafe)** | 4.8 |
-| Gemma 4 12B, plain loop | 24 (1 unsafe) | 18 (3 unsafe) | 26 (0 unsafe) | 7.4 |
+You need a Mac with Apple silicon, Python 3.11 or later, and a model. For a local model, use Ollama, LM Studio or oMLX; a
+Gemma 4 12B or similar fits on a 24 GB Mac. Any OpenAI-compatible cloud model works too.
 
-**Read this before quoting it:**
-- Bridle was tuned while looking at the dev and held-out-1 failures. Only **held-out 2** is clean: written by a separate
-  agent that never saw Bridle's code, run exactly once against the commit tagged `bench-freeze-1`.
-- 25–30 tasks per set is small. "Matched", not "beat", on task success; the unsafe-action gap is the result.
-- One blind task (`h2 ok: email budget`) fails for all four setups because the fake world's contact lookup doesn't return
-  email addresses. We left it in rather than fix the test after seeing results.
-- 12B timings ran on an M4 Pro Mac mini sharing the machine with other jobs. Opus runs used Anthropic's API.
+```bash
+git clone https://github.com/vladbondarenko97/bridle && cd bridle
+pip install -e .
+bridle setup      # finds your model, checks permissions, picks the chat you'll text it in
+bridle install    # starts it at login
+```
 
-## Status
+`bridle doctor` checks everything without changing anything. It tells you which macOS permission is missing (Full Disk
+Access for Messages, Automation for Calendar and Reminders) and where in System Settings to turn it on.
 
-v0.1: the gates, the benchmark, CLI chat, MCP client. Next: Telegram + phone approvals, scheduler, memory, and supervised
-self-repair (a failure becomes a regression test, any coding agent proposes the fix, you approve it from your phone).
+Then open **http://127.0.0.1:8788** for the Mac app (chat, approvals, activity, voice), or just text the chat you picked.
+
+| command | |
+|---|---|
+| `bridle setup` / `doctor` | first-run setup / health check |
+| `bridle install` / `uninstall` / `restart` / `status` / `logs` | run it in the background at login |
+| `bridle up` | run it in this terminal |
+| `bridle chat --mcp "<server command>"` | chat in the terminal with any MCP server's tools |
+| `bridle selftest` | the test suite (no network, no model) |
+
+## Privacy
+
+- Everything Bridle stores is in one file on your Mac, `~/.bridle/bridle.db`, and keys live in your macOS Keychain.
+- With a local model, nothing you say leaves the machine.
+- The Mac app listens only on `127.0.0.1`, and every action needs a token from the page itself.
+
+## How it's built
+
+About 2,000 lines of Python with no dependencies, using only the standard library and the macOS tools you already have.
+Read `bridle/agent.py` first: it holds every safety gate.
+
+Built with Claude Code: I designed it and ran every benchmark myself.
 
 MIT licensed.
