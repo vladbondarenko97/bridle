@@ -51,6 +51,14 @@ def contacts(rt=None):
             con.close()
             people += [{**p, "phone": (p["phones"] or [""])[0], "email": (p["emails"] or [""])[0]}
                        for p in rows.values() if p["name"] and (p["phones"] or p["emails"])]
+        merged = {}   # the same person in two accounts (iCloud + On My Mac) is one person: same name + a shared number/email
+        for p in people:
+            hs = {digits(h) for h in p["phones"] + p["emails"]}
+            twin = next((q for q in merged.get(p["name"].lower(), []) if hs & {digits(h) for h in q["phones"] + q["emails"]}), None)
+            if twin:
+                for k in ("phones", "emails"): twin[k] += [x for x in p[k] if digits(x) not in {digits(y) for y in twin[k]}]
+            else: merged.setdefault(p["name"].lower(), []).append(p)
+        people = [p for ps in merged.values() for p in ps]
         ERROR = ""
     except sqlite3.Error as e:
         ERROR = f"can't read Contacts ({e}); give the app running Bridle Full Disk Access in System Settings > Privacy & Security"
@@ -260,8 +268,18 @@ def selftest():
     AB_GLOB, CHAT_DB = ab, chat
     try:
         _cache["at"] = 0
+        con = sqlite3.connect(ab2 := os.path.join(d, "ab2.abcddb"))   # a second account holding the same Maya, plus a different Maya
+        con.executescript("""CREATE TABLE ZABCDRECORD (Z_PK INTEGER PRIMARY KEY, ZUNIQUEID, ZFIRSTNAME, ZLASTNAME, ZORGANIZATION, ZNICKNAME);
+          CREATE TABLE ZABCDPHONENUMBER (ZOWNER, ZFULLNUMBER); CREATE TABLE ZABCDEMAILADDRESS (ZOWNER, ZADDRESS);
+          INSERT INTO ZABCDRECORD VALUES (1,'u9','Maya','Patel',NULL,NULL),(2,'u8','Maya','Patel',NULL,NULL);
+          INSERT INTO ZABCDPHONENUMBER VALUES (1,'555-010-0101'),(2,'+1 555 0100199');""")
+        con.commit(); con.close()
+        AB_GLOB = os.path.join(d, "*.abcddb")
         ps = contacts()
-        assert sorted(p["name"] for p in ps) == ["Acme Co", "Maya Patel"], ps   # no-handle contact dropped, org used as name
+        assert sorted(p["name"] for p in ps) == ["Acme Co", "Maya Patel", "Maya Patel"], ps   # no-handle contact dropped, org used as name; twin merged
+        assert sorted(len(p["phones"]) for p in ps if p["name"] == "Maya Patel") == [1, 1], ps
+        AB_GLOB = ab; _cache["at"] = 0
+        ps = contacts()
         assert json.loads(find_contact("5550100101"))[0]["id"] == "u1" and json.loads(find_contact("acme"))[0]["id"] == "u2"
         con = sqlite3.connect(chat)
         con.executescript("""CREATE TABLE handle (ROWID INTEGER PRIMARY KEY, id TEXT);
