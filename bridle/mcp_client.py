@@ -49,7 +49,8 @@ class StdioMCP:
         self.p.stdin.close(); self.p.wait(5)
 
 def effect_of(t):
-    a, props, n = t.get("annotations") or {}, (t.get("inputSchema") or {}).get("properties", {}), t["name"]
+    a, props = t.get("annotations") or {}, (t.get("inputSchema") or {}).get("properties", {})
+    n = re.sub(r"[-.\s]", "_", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", t["name"]))   # sendMessage, send-a-new-message -> send_...
     if not READ.search(n):
         if SEND.search(n): return "outbound", next((k for k in RECIPIENT if k in props), None)
         if DESTROY.search(n): return "destructive", None
@@ -72,4 +73,5 @@ def selftest():
     assert e("send_email", readOnlyHint=True) == ("outbound", "to") and e("delete_file", readOnlyHint=True) == ("destructive", None)
     assert e("delete_file", destructiveHint=False) == ("destructive", None) and e("get_post", readOnlyHint=True) == ("untrusted", None)
     assert e("create_note", destructiveHint=False) == (None, None) and e("list_files", readOnlyHint=True) == ("untrusted", None) and e("update_row") == ("destructive", None)
+    assert e("sendMessage", destructiveHint=False)[0] == e("conversations_send-a-new-message", destructiveHint=False)[0] == "outbound"
     assert e("add_comment", destructiveHint=False)[0] == "outbound" and e("create_tweet", destructiveHint=False)[0] == "outbound"   # they reach other people
