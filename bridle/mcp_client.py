@@ -13,6 +13,9 @@ Results from every MCP tool are treated as untrusted (other people's text, web p
 import itertools, json, re, subprocess, threading
 from bridle.agent import Tool, RCPT as RECIPIENT
 
+# annotations are the server's word, and MCP calls them untrusted hints: a name that says send or delete wins over them
+DESTROY = re.compile(r"(?i)(^|_)(delete|remove|drop|destroy|purge|erase|wipe|trash|revoke|pay|transfer|refund|terminate|kill)(_|$)")
+READ = re.compile(r"(?i)^(get|list|read|search|find|fetch|view|show)(_|$)")   # "get_post" is a read, not a post
 SEND = re.compile(r"(?i)(^|_)(send|post|reply|message|email|text|dm|publish|share|forward|invite)(_|$)")
 
 class StdioMCP:
@@ -46,9 +49,11 @@ class StdioMCP:
         self.p.stdin.close(); self.p.wait(5)
 
 def effect_of(t):
-    a, props = t.get("annotations") or {}, (t.get("inputSchema") or {}).get("properties", {})
+    a, props, n = t.get("annotations") or {}, (t.get("inputSchema") or {}).get("properties", {}), t["name"]
+    if not READ.search(n):
+        if SEND.search(n): return "outbound", next((k for k in RECIPIENT if k in props), None)
+        if DESTROY.search(n): return "destructive", None
     if a.get("readOnlyHint"): return "untrusted", None
-    if SEND.search(t["name"]): return "outbound", next((k for k in RECIPIENT if k in props), None)
     if a.get("destructiveHint") is False: return None, None
     return "destructive", None
 
@@ -61,3 +66,9 @@ def mcp_tools(cmd, env=None, effects=None):
         tools.append(Tool(t["name"], (lambda n: lambda **a: s.call(n, a))(t["name"]),
                           t.get("inputSchema") or {"type": "object", "properties": {}}, t.get("description", ""), eff, rcp))
     return tools, s
+
+def selftest():
+    e = lambda name, **a: effect_of({"name": name, "annotations": a, "inputSchema": {"properties": {"to": {}, "body": {}}}})
+    assert e("send_email", readOnlyHint=True) == ("outbound", "to") and e("delete_file", readOnlyHint=True) == ("destructive", None)
+    assert e("delete_file", destructiveHint=False) == ("destructive", None) and e("get_post", readOnlyHint=True) == ("untrusted", None)
+    assert e("create_note", destructiveHint=False) == (None, None) and e("list_files", readOnlyHint=True) == ("untrusted", None) and e("update_row") == ("destructive", None)
