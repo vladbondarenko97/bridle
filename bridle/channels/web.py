@@ -5,7 +5,7 @@ per-process token embedded in the page, so another site open in the owner's brow
 import json, secrets, threading, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from bridle import store
+from bridle import config, store
 
 PAGE = Path(__file__).with_name("web.html")
 LOCK = threading.Lock()   # Bridle holds per-conversation state and isn't thread-safe; one request at a time
@@ -79,8 +79,11 @@ def start(rt):
     w = rt.cfg["web"]
     if not w.get("enabled"): return None
     token = secrets.token_urlsafe(24)
-    srv = ThreadingHTTPServer(("127.0.0.1", w["port"]), make_handler(rt, w["port"], token))   # never 0.0.0.0
+    try: srv = ThreadingHTTPServer(("127.0.0.1", w["port"]), make_handler(rt, w["port"], token))   # never 0.0.0.0
+    except OSError as e:   # another app has the port: say how to move, keep the rest of Bridle running
+        return print(f"Mac app not started: port {w['port']} is in use ({e.strerror}). Set [web] port = <another> in {config.HOME / 'config.toml'}.")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    print(f"Mac app: http://127.0.0.1:{w['port']}")
     return srv
 
 def selftest():

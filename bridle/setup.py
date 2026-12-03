@@ -9,15 +9,17 @@ FDA = "System Settings > Privacy & Security > Full Disk Access: add and enable y
 AUTOMATION = "System Settings > Privacy & Security > Automation: allow your terminal to control {app}."
 
 # --- detectors: each small and replaceable in tests ------------------------------------------------------
-def detect_models():
-    """[(base_url, model_id)] from any local OpenAI-compatible server that answers."""
+NEEDS_KEY = "(needs an API key)"
+def detect_models(key=""):
+    """[(base_url, model_id)] from any local OpenAI-compatible server that answers; NEEDS_KEY for one that wants a key."""
     found = []
     for port in PORTS:
         base = f"http://127.0.0.1:{port}/v1"
         try:
-            with urllib.request.urlopen(base + "/models", timeout=2) as r: found += [(base, m["id"]) for m in json.load(r).get("data", [])]
+            req = urllib.request.Request(base + "/models", headers={"Authorization": f"Bearer {key}"} if key else {})
+            with urllib.request.urlopen(req, timeout=2) as r: found += [(base, m["id"]) for m in json.load(r).get("data", [])]
         except urllib.error.HTTPError as e:   # a server that wants a key is still a server (oMLX, LM Studio with auth)
-            if e.code in (401, 403): found.append((base, "(needs an API key: put it in the Keychain and set model.key)"))
+            if e.code in (401, 403): found.append((base, NEEDS_KEY))
         except (OSError, ValueError, KeyError): pass
     return found
 
@@ -57,9 +59,9 @@ def doctor(a=None):
 # --- setup -----------------------------------------------------------------------------------------------
 def toml_str(s): return json.dumps(s)   # JSON strings are valid TOML basic strings
 
-def render(model, handles, chat, cloud=None, cloud_key=""):
+def render(model, handles, chat, cloud=None, cloud_key="", model_key=""):
     base, name = model
-    out = f"[model]\nbase_url = {toml_str(base)}\nmodel = {toml_str(name)}\nkey = \"\"\n\n[owner]\nhandles = {json.dumps(handles)}\n\n"
+    out = f"[model]\nbase_url = {toml_str(base)}\nmodel = {toml_str(name)}\nkey = {toml_str(model_key)}\n\n[owner]\nhandles = {json.dumps(handles)}\n\n"
     out += f"[imessage]\nenabled = {'true' if handles and chat else 'false'}\nchat = {toml_str(chat)}\n"
     if cloud: out += f"\n[cloud]\nbase_url = {toml_str(cloud[0])}\nmodel = {toml_str(cloud[1])}\nkey = {toml_str(cloud_key)}\n"
     return out
@@ -70,7 +72,12 @@ def setup(a):
     f = config.HOME / "config.toml"
     if f.exists() and not (a.force or (not a.yes and ask(f"{f} exists. Overwrite? (y/N)", "n").lower().startswith("y"))):
         return print(f"Kept your existing {f} (use --force to overwrite).")
-    models = detect_models()
+    models, mkey = detect_models(), ""
+    if any(m == NEEDS_KEY for _, m in models):   # ask once, keep it in the Keychain, list that server's models with it
+        if (k := os.environ.get("BRIDLE_API_KEY") or ("" if a.yes else ask("Your model server wants an API key (stored in your Keychain)"))):
+            config.set_secret(mkey := "bridle-model", k); models = detect_models(k)
+        models = [x for x in models if x[1] != NEEDS_KEY]
+        if not models: return print("Your model server needs an API key: run `bridle setup` again and enter it (or set BRIDLE_API_KEY).")
     if models:
         for i, (b, m) in enumerate(models): print(f"  {i + 1}. {m}  ({b})")
         model = models[int(ask("Which model", "1")) - 1]
@@ -83,7 +90,7 @@ def setup(a):
     handle = a.handle or ask("Your iMessage phone number or email (so Bridle knows which texts are yours; blank to skip)")
     chat = a.chat or (ask("The chat to watch (a name or number; blank to skip)") if handle else "")
     config.HOME.mkdir(parents=True, exist_ok=True)
-    f.write_text(render(model, [handle] if handle else [], chat, cloud, key))
+    f.write_text(render(model, [handle] if handle else [], chat, cloud, key, mkey))
     print(f"Wrote {f}. Next: `bridle up` to try it, `bridle install` to run it at login.")
 
 # --- running it ------------------------------------------------------------------------------------------
@@ -132,7 +139,7 @@ def selftest():
     config.HOME = Path(tempfile.mkdtemp())
     global detect_models, checks
     real = detect_models, checks
-    detect_models = lambda: [("http://127.0.0.1:11434/v1", "fake-model:7b")]
+    detect_models = lambda key="": [("http://127.0.0.1:11434/v1", "fake-model:7b")]
     checks = lambda: [("a", True, ""), ("b", False, "go to System Settings")]
     try:
         out = io.StringIO()
@@ -145,6 +152,15 @@ def selftest():
         assert (config.HOME / "config.toml").read_text() == before
         c = config.load()
         assert c["model"]["model"] == "fake-model:7b" and c["owner"]["handles"] == ["me@example.com"] and c["imessage"] == {"enabled": True, "chat": "Me"}, c
+        config.HOME = Path(tempfile.mkdtemp())   # a server that wants a key: the key goes to the Keychain, never the placeholder into the file
+        saved = []; real_set = config.set_secret; config.set_secret = lambda k, v: saved.append((k, v))
+        detect_models = lambda key="": [("http://127.0.0.1:8000/v1", "gemma:12b")] if key == "sk-test" else [("http://127.0.0.1:8000/v1", NEEDS_KEY)]
+        os.environ["BRIDLE_API_KEY"] = "sk-test"
+        try:
+            with contextlib.redirect_stdout(io.StringIO()): setup(NS(yes=True, force=False, model="", handle="", chat=""))
+        finally: config.set_secret = real_set; del os.environ["BRIDLE_API_KEY"]
+        c = config.load()
+        assert c["model"] == {**c["model"], "model": "gemma:12b", "key": "bridle-model"} and saved == [("bridle-model", "sk-test")], (c, saved)
         p = plistlib.loads(plist_bytes("/usr/bin/python3"))
         assert p["Label"] == LABEL and p["KeepAlive"] and p["ProgramArguments"] == ["/usr/bin/python3", "-m", "bridle.cli", "up"], p
     finally: detect_models, checks = real
