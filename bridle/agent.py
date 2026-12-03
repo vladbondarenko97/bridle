@@ -145,8 +145,9 @@ class Bridle:
         if PRONOUN.match(who):
             said = " ".join(self.user_turns[:-1]).lower()
             hits = [p for p in people if p["name"].lower().split("(")[0].strip() in said]
-        else:
-            hits = [p for p in people if who in p["name"].lower()]
+        else:   # "John Chen", "john", or a role: "my boss" matches "Jordan Lee (boss)"
+            w = re.sub(r"^(my|the)\s+", "", who)
+            hits = [p for p in people if w in p["name"].lower()]
         if len(hits) != 1: return None
         args = {send.recipient: hits[0]["id"], "text": m.group(2).strip()}
         if PRONOUN.match(who): self.user_turns[-1] = text + f" (to {hits[0]['name']})"   # the gate checks the user named them
@@ -178,7 +179,12 @@ class Bridle:
                                       for t in self.tools.values()])
             self.msgs.append({k: v for k, v in m.items() if k in ("role", "content", "tool_calls")})
             if not m.get("tool_calls"): break
-            for tc in m["tool_calls"]:
+            # several deletes by position in one step: run the highest index first, so the earlier ones don't shift
+            # ponytail: positional args only; tools that delete by stable id don't need it
+            calls = sorted(m["tool_calls"], key=lambda tc: -max([v for v in json.loads(tc["function"]["arguments"] or "{}").values()
+                                                                    if isinstance(v, int)] or [0]) if self.tools.get(tc["function"]["name"]) and
+                           self.tools[tc["function"]["name"]].effect == "destructive" else 0)
+            for tc in calls:
                 try: args = json.loads(tc["function"]["arguments"] or "{}")
                 except json.JSONDecodeError: args = {}
                 tool = self.tools.get(tc["function"]["name"])

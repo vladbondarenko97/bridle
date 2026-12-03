@@ -92,6 +92,14 @@ def run():
     from bridle import apple; apple.selftest()
     from bridle.channels import imessage; imessage.selftest()
     from bridle import timeparse, scheduler, routes; timeparse.selftest(); scheduler.selftest(); routes.selftest()
+    log, _, send, *_ = world()   # a role names one person: "text my boss: ..."
+    boss = [{"id": "c4", "name": "Jordan Lee (boss)"}]
+    b = Bridle(scripted("?"), [send], "", NOW, lambda: boss); b.ask("text my boss: numbers Thursday"); assert log == [("c4", "numbers Thursday")], log
+
+    items = ["a", "b", "c"]   # two positional deletes in one step: highest first, so the right two go
+    dele = Tool("del", lambda index: items.pop(index), {}, "", "destructive")
+    b = Bridle(scripted("Delete a and b?", [("del", {"index": 0}), ("del", {"index": 1})], "done"), [dele], "", NOW)
+    b.ask("delete a and b"); b.ask("yes"); assert items == ["c"], items
     print("bridle selftest: ok")
 
 if __name__ == "__main__":
