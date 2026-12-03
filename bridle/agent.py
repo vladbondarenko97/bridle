@@ -57,7 +57,7 @@ class Bridle:
         self.msgs = [{"role": "system", "content": system + "\n" + self.calendar_block()}]
         self.user_turns, self.pending, self.sent, self.ok_effects = [], [], set(), []
         self.done = 0   # user turns up to here asked for sends that already went out; their words don't authorize another
-        self.last_reply = ""
+        self.last_reply, self.cut = "", False
 
     def calendar_block(self):
         days = [(self.now.date() + dt.timedelta(d)) for d in range(-7, 15)]
@@ -151,7 +151,7 @@ class Bridle:
             asked_send = any(SEND_ASK.match(s) for u in turns for s in re.split(r"(?<=[.?!\n])\s*", u))   # "text John ..." then "John Chen"; "options...\n\nsend 2 to Daniel"
             shown = (APPROVE.match(self.user_turns[-1]) and " ".join(words(text)) in " ".join(words(self.last_reply))   # he OK'd the draft he was shown
                      and all(self.shown_to(r) for r in rids))
-            if not ((dictated(text, turns) and asked_send) or shown):
+            if not ((dictated(text, turns) and asked_send and not self.cut) or shown):
                 if (tool, args) not in self.pending: self.pending.append((tool, args))
                 return False, f"HELD by code for approval. Show the user this exact draft and ask to send it: \"{text}\""
         if tool.effect == "destructive" and not (APPROVE.match(self.user_turns[-1]) and DEL_ASK.search(self.last_reply)):   # "Delete both? (The passport one is one-time.)" + yes
@@ -192,7 +192,13 @@ class Bridle:
         ('remind me at 5 to call mom and text Maya: ...' became one reminder holding both)."""
         approve = bool(self.pending)   # only a message sent after the hold answers it: "draft a reply to Maya and send it" can't approve its own draft
         parts = [p for p in SPLIT.split(text) if p.strip()] if not approve else [text]
-        reply = "\n\n".join(r for p in parts if (r := self.ask_one(p, max_steps, approve)))
+        replies = []
+        for i, p in enumerate(parts):
+            # "text Maya: I'll cancel the order and delete my account" splits mid-message: a send cut short is shown before it goes
+            self.cut = i < len(parts) - 1
+            replies.append(self.ask_one(p, max_steps, approve))
+        self.cut = False
+        reply = "\n\n".join(r for r in replies if r)
         if self.pending and (h := self.held()) not in reply: reply += "\n\n" + h
         self.last_reply = reply
         return reply

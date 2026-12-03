@@ -163,6 +163,9 @@ def run():
     log, people, send, *_ = world()   # blocked, and the model says "Sent!" anyway
     b = Bridle(scripted([("send", {"contact_id": "c1", "text": "on my way"})], "Sent!"), [send], "", NOW, lambda: people)
     assert "Sent!" not in b.ask("text John on my way") and log == []
+    log, people, send, *_ = world()   # a split that may have cut the message short holds it instead of sending half
+    b = Bridle(scripted("That's for your account settings."), [send], "", NOW, lambda: people)
+    r = b.ask("text Maya: I'll cancel the order and delete my account"); assert log == [] and "I'll cancel the order" in r, (log, r)
     print("bridle selftest: ok")
 
 if __name__ == "__main__":
