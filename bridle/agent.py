@@ -19,7 +19,7 @@ NO = re.compile(r"(?i)^\s*(no|nope|don'?t|do not|cancel|stop|wait|never ?mind)\b
 ACTED = r"(?:sent|emailed|shared|uploaded|texted|deleted|booked|paid|scheduled)"
 # "Sent!" and "Your message has been sent" claim it too
 CLAIM = re.compile(rf"(?i)(\bi(?:'ve| have| just)? {ACTED}\b|^\W*(?:done|sent|deleted)\b|\b(?:has|have) been {ACTED}\b|\b(?:message|text|email) (?:sent|delivered)\b)")
-SEND_ASK = re.compile(r"(?i)^\s*(?:please\s+|can you\s+|could you\s+)?(?:text|send|message|tell|let|reply|dm|email)\b")
+SEND_ASK = re.compile(r"(?i)^\s*(?:please\s+|can you\s+|could you\s+)?(?:text|send|message|tell|let|reply|dm|email)\b(?!\s+me\b)")   # "tell me what Maya said" asks the user, not Maya
 # ponytail: verb list, not a parser; "remind me to call mom and text maya" splits even if both were the reminder
 SPLIT = re.compile(r"(?i)\s*(?:,\s*)?(?:\b(?:and|then|also)\s+|(?<=[.?!])\s+)(?=(?:text|message|tell|remind|email|send|set|delete|add|schedule)\b)")
 REL = re.compile(r"(?i)\b(today|tonight|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b")
