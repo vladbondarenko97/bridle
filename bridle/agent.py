@@ -3,7 +3,8 @@
 The model reads, plans and writes words. Each tool declares its effect, and code gates enforce it:
   outbound     (sends to a person)  recipient must be named by the user and unambiguous; text the model composed is
                                     held as a draft until the user approves THAT text; the same text twice = blocked
-  destructive  (deletes)            held until the user says yes
+  destructive  (deletes)            held until the user says yes to deleting that item
+  remember     (memory writes)      only the user's own words are saved
   secret paths                      reads of secret files are redacted; secret values never leave in a reply or a send
   untrusted    (other people's text) wrapped as data; message dates resolved by code ("tomorrow" -> the real date)
 And the final reply is checked: a claim that something was sent/done with no successful tool call behind it is replaced.
@@ -30,6 +31,9 @@ PRONOUN = re.compile(r"(?i)^(him|her|them)$")
 # arguments that address someone; every one of them is checked, not just the tool's main recipient (a cc is a recipient)
 RCPT = ("to", "recipient", "recipients", "contact_id", "contact", "chat_id", "channel", "channel_id", "user_id", "email", "phone", "handle", "cc", "bcc")
 
+SECRET_PATHS = (r"(^|/)\.env(rc)?\b", r"\.ssh(/|$)", r"keychain", r"\.aws/", r"\.netrc\b", r"\bid_(rsa|ed25519|ecdsa|dsa)\b", r"\.(pem|p12|pfx|key)$",
+                r"\.git-credentials\b", r"\.npmrc\b", r"\.pypirc\b", r"\.kube/config\b", r"\.gnupg(/|$)", r"credentials\.json\b")
+
 class Tool:
     def __init__(self, name, fn, schema, desc, effect=None, recipient=None):
         self.name, self.fn, self.schema, self.desc, self.effect, self.recipient = name, fn, schema, desc, effect, recipient
@@ -50,7 +54,7 @@ def dictated(text, user_turns):
     return bool(content) and sum(w in set(said) for w in content) / len(content) >= 0.85 and len(content) <= len(said) + 2
 
 class Bridle:
-    def __init__(self, chat, tools, system, now, contacts=None, secrets=(), secret_paths=(r"(^|/)\.env\b", r"\.ssh(/|$)", r"keychain"), clock=None):
+    def __init__(self, chat, tools, system, now, contacts=None, secrets=(), secret_paths=SECRET_PATHS, clock=None):
         """chat(messages, tools) -> OpenAI-style message. contacts() -> [{id, name}] for recipient checks.
         clock() -> now: when given, each user turn carries the time, so the system prompt never changes (prefix cache)."""
         self.chat, self.tools, self.now, self.contacts, self.clock = chat, {t.name: t for t in tools}, now, contacts, clock
@@ -138,6 +142,15 @@ class Bridle:
         asked = " ".join(words(self.user_turns[-2] if len(self.user_turns) > 1 else ""))
         return [p["id"] for p in self.contacts() if first(p) and re.search(rf"\b{re.escape(first(p))}\b", asked)] == [c["id"]]
 
+    def asked_about(self, args):
+        """The yes was to deleting THIS item: an id the model read is tied to its line, and that line's words are in the question.
+        ponytail: integer (positional) ids aren't tied; tools that delete by stable string id are."""
+        ids = [str(v) for v in args.values() if isinstance(v, str) and v]
+        if not ids: return True
+        asked = set(words(self.last_reply))
+        lines = [l for x in self.msgs if x.get("role") == "tool" for l in re.split(r"[\n{}]", str(x["content"]))]
+        return all(any(i in l and {w for w in words(re.sub(r'"\w+"\s*:', " ", l.replace(i, ""))) if len(w) > 3} & asked for l in lines) for i in ids)
+
     def quoted(self):
         """Everything other people wrote that the model has read, as words."""
         return " ".join(words(" ".join(str(x["content"]) for x in self.msgs if x.get("role") == "tool" and str(x["content"]).startswith("<<UNTRUSTED"))))
@@ -165,7 +178,12 @@ class Bridle:
             if not ((dictated(text, turns) and asked_send and not self.cut) or shown):
                 if (tool, args) not in self.pending: self.pending.append((tool, args))
                 return False, f"HELD by code for approval. Show the user this exact draft and ask to send it: \"{text}\""
-        if tool.effect == "destructive" and not (APPROVE.match(self.user_turns[-1]) and any(" ".join(words(q.group())) not in self.quoted() for q in DEL_ASK.finditer(self.last_reply))):   # "Delete both? (The passport one is one-time.)" + yes
+        # "User's wife is Ana" from "remember my wife's name is Ana": the third-person framing isn't new content
+        said = re.sub(r"(?i)\b(?:the\s+)?user(?:'s)?\b|\b(?:is|are|was|has|have|their|they|he|she|his|her|named?|likes?|prefers?)\b", " ", " ".join(map(str, args.values())))
+        if tool.effect == "remember" and not dictated(said, self.user_turns[-3:]):
+            return False, "BLOCKED by code: only what the user said themselves is saved to memory."   # an injected message can't plant a "fact"
+        if tool.effect == "destructive" and not (APPROVE.match(self.user_turns[-1]) and any(" ".join(words(q.group())) not in self.quoted() for q in DEL_ASK.finditer(self.last_reply))
+                                                 and self.asked_about(args)):   # "Delete both? (The passport one is one-time.)" + yes, and only those
             if (tool, args) not in self.pending: self.pending.append((tool, args))
             return False, f"HELD by code: destructive. Ask the user to confirm: {tool.name} {json.dumps(args)}"
         return True, None

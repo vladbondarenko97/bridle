@@ -90,7 +90,7 @@ def tools(rt):
     q = {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}
     t = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}
     return [Tool("recall", lambda query: recall(rt, query), q, "Search saved memory and past conversations, with dates.", None),
-            Tool("remember", lambda text: add(rt, "fact", text), t, "Save a fact the user stated about themselves. Never secrets.", None)]
+            Tool("remember", lambda text: add(rt, "fact", text), t, "Save a fact the user stated about themselves. Never secrets.", "remember")]
 
 @route(r"^\s*from now on[,:]?\s+(?P<x>.+)|^\s*(?P<y>(?:always|never)\s+(?!mind\b)\S+\s+\S+.*)")   # "never mind" is not a rule
 def standing_rule(rt, conv, m, text):

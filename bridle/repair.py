@@ -51,8 +51,8 @@ def repair(rt, rid, last, expected, repo):
         try: t = subprocess.run([sys.executable, "-m", "bridle.selftest"], cwd=wt, capture_output=True, text=True, timeout=300)
         except subprocess.TimeoutExpired: return fail(rt, rid, repo, wt, branch, "the selftest timed out")
         if t.returncode: return fail(rt, rid, repo, wt, branch, "the selftest failed with the change")
-        store.put(f"repair:{rid}", {"wt": wt, "branch": branch, "repo": str(repo)})
-        rt.notify(f"Fix {rid} is ready, selftest passes:\n{stat[-600:]}\nReply \"apply fix {rid}\" or \"discard fix {rid}\".")
+        store.put(f"repair:{rid}", {"wt": wt, "branch": branch, "repo": str(repo), "base": base.strip()})
+        rt.notify(f"Fix {rid} is ready, selftest passes:\n{stat[-600:]}\nReply \"show fix {rid}\" for the whole change, then \"apply fix {rid}\" or \"discard fix {rid}\".")
     except Exception as e:
         fail(rt, rid, repo, wt, branch, f"{type(e).__name__}: {e}")
 
@@ -75,6 +75,14 @@ def apply_fix(rt, conv, m, text):
     if g.returncode: return f"Couldn't fast-forward (the checkout moved on): {g.stderr.strip()[:200]}. The fix stays pending."
     cleanup(repo, p["wt"], p["branch"]); store.put(f"repair:{m.group(1)}", None)
     return "Applied. Run `bridle restart` to load it."
+
+@route(r"^\s*show fix (\d+)\s*$")
+def show_fix(rt, conv, m, text):
+    """The full diff, so a yes to "apply fix" is a yes to code he could read, not to a file list."""
+    p = store.get(f"repair:{m.group(1)}")
+    if not p: return f"No pending fix {m.group(1)}."
+    d = git("diff", p.get("base") or "HEAD", p["branch"], cwd=Path(p["repo"])).stdout
+    return d if len(d) <= 8000 else d[:8000] + f"\n... ({len(d) - 8000} more characters: see branch {p['branch']})"
 
 @route(r"^\s*discard fix (\d+)\s*$")
 def discard_fix(rt, conv, m, text):
@@ -107,6 +115,7 @@ def selftest():
     (repo / "dirty").write_text("x")
     assert "uncommitted" in apply_fix(rt, None, re.search(r"(\d+)", rid), "")
     os.remove(repo / "dirty")
+    assert "show fix" in sent[0] and "+V = 2" in show_fix(rt, None, re.search(r"(\d+)", rid), "")
     assert "Applied" in apply_fix(rt, None, re.search(r"(\d+)", rid), "") and (repo / "bridle" / "x.py").read_text() == "V = 2\n"
     # a failing selftest is never offered; discard cleans up
     (repo / "bridle" / "selftest.py").write_text("raise SystemExit(1)\n"); git("add", "-A", cwd=repo); git(*GIT_ID, "commit", "-qm", "break", cwd=repo)
