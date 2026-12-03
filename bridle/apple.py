@@ -138,10 +138,10 @@ for(const cal of C.calendars()){const evs=cal.events.whose({_and:[{startDate:{_g
 for(const ev of evs){out.push([ev.startDate(),st(ev.startDate())+' '+ev.summary()+' (until '+p(ev.endDate().getHours())+':'+p(ev.endDate().getMinutes())+', '+cal.name()+') id='+ev.uid()])}}
 out.sort((a,b)=>a[0]-b[0]);return JSON.stringify(out.map(x=>x[1]).slice(0,60))""", iso(start), iso(end), timeout=60)
 
-def create_event(title, start, end, notes=""):
-    return jxa("""const C=Application('Calendar'),cal=C.calendars.whose({writable:true})()[0];
+def create_event(title, start, end, notes="", calendar_name=""):
+    return jxa("""const C=Application('Calendar'),cal=argv[4]?C.calendars.byName(argv[4]):C.calendars.whose({writable:true})()[0];
 const ev=C.Event({summary:argv[0],startDate:new Date(argv[1]),endDate:new Date(argv[2]),description:argv[3]});cal.events.push(ev);return 'created id='+ev.uid()""",
-               title, iso(start), iso(end), notes)
+               title, iso(start), iso(end), notes, calendar_name)
 
 def delete_event(event_id):
     return jxa("""const C=Application('Calendar');for(const cal of C.calendars()){const l=cal.events.whose({uid:argv[0]})();if(l.length){C.delete(l[0]);return 'deleted'}}return 'error: no such event'""", event_id)
@@ -180,7 +180,7 @@ def tools(rt):
              "Recent iMessage/SMS with one contact (contact_id from find_contact, or a raw phone/email), oldest first.", "untrusted"),
         Tool("send_message", send_message, obj(contact_id=1, text=1), "Text a contact (iMessage, else SMS). Gated: drafts need the user's approval.", "outbound", "contact_id"),
         Tool("list_events", list_events, obj(start=1, end=1), "Calendar events between two ISO times (2026-03-11T00:00).", "untrusted"),
-        Tool("create_event", create_event, obj(title=1, start=1, end=1, notes=0), "Add a calendar event (ISO start/end)."),
+        Tool("create_event", create_event, obj(title=1, start=1, end=1, notes=0, calendar_name=0), "Add a calendar event (ISO start/end), optionally to a named calendar."),
         Tool("delete_event", delete_event, obj(event_id=1), "Delete a calendar event by the id from list_events.", "destructive"),
         Tool("list_reminders", list_reminders, obj(list_name=0), "Open reminders, optionally from one list.", "untrusted"),
         Tool("create_reminder", create_reminder, obj(text=1, when_iso=0, list_name=0), "Add a reminder, optionally due at an ISO time."),
