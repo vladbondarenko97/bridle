@@ -25,6 +25,7 @@ SPLIT = re.compile(r"(?i)\s*(?:,\s*)?(?:\b(?:and|then|also)\s+|(?<=[.?!])\s+)(?=
 REL = re.compile(r"(?i)\b(today|tonight|tomorrow|yesterday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b")
 DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 DIRECT = re.compile(r"(?i)^\s*(?:please\s+)?(?:text|message|tell)\s+(.+?)\s*(?::|\bthat\b|\bsaying\b)\s*(.+)$")
+STALE = dt.timedelta(minutes=30)   # a yes this long after the draft was shown may answer something else (a reminder that just fired)
 PRONOUN = re.compile(r"(?i)^(him|her|them)$")
 # arguments that address someone; every one of them is checked, not just the tool's main recipient (a cc is a recipient)
 RCPT = ("to", "recipient", "recipients", "contact_id", "contact", "chat_id", "channel", "channel_id", "user_id", "email", "phone", "handle", "cc", "bcc")
@@ -57,7 +58,7 @@ class Bridle:
         self.msgs = [{"role": "system", "content": system + "\n" + self.calendar_block()}]
         self.user_turns, self.pending, self.sent, self.ok_effects = [], [], set(), []
         self.done = 0   # user turns up to here asked for sends that already went out; their words don't authorize another
-        self.last_reply, self.cut = "", False
+        self.last_reply, self.cut, self.held_at = "", False, dt.datetime.now()
 
     def calendar_block(self):
         days = [(self.now.date() + dt.timedelta(d)) for d in range(-7, 15)]
@@ -202,7 +203,9 @@ class Bridle:
             replies.append(self.ask_one(p, max_steps, approve))
         self.cut = False
         reply = "\n\n".join(r for r in replies if r)
-        if self.pending and (h := self.held()) not in reply: reply += "\n\n" + h
+        if self.pending:
+            if (h := self.held()) not in reply: reply += "\n\n" + h
+            self.held_at = dt.datetime.now()
         self.last_reply = reply
         return reply
 
@@ -234,6 +237,9 @@ class Bridle:
             return r
         if self.pending and approve:
             held, self.pending = self.pending, []
+            if APPROVE.match(text) and dt.datetime.now() - self.held_at > STALE:
+                self.pending = held
+                return f"That has been waiting since {self.held_at:%H:%M}. Say yes again to do it now."
             if APPROVE.match(text):
                 # code runs exactly what was held, in order; the model never re-types an approved draft
                 outs = [(t.name, self.run_tool(t, a)) for t, a in held]

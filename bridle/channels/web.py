@@ -2,7 +2,7 @@
 
 Loopback only. Every request must carry a loopback Host (DNS rebinding), and every POST a same-origin Origin plus the
 per-process token embedded in the page, so another site open in the owner's browser can't drive the assistant."""
-import json, secrets, threading, urllib.request
+import datetime as dt, json, secrets, threading, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from bridle import store
@@ -71,6 +71,7 @@ def make_handler(rt, port, token):
             if self.path == "/api/decide" and body.get("decision") in ("yes", "no"):
                 key = next((k for k, c in rt.convs.items() if f"{k[0]}\t{k[1]}" == body.get("conv") and c.agent.pending), None)
                 if not key: return self.send(404, {"error": "nothing held there"})
+                rt.convs[key].agent.held_at = dt.datetime.now()   # the page shows what's held: a tap is a fresh yes
                 with LOCK: return self.send(200, {"reply": rt.handle(key[0], key[1], body["decision"])})
             self.send(404, {"error": "not found"})
     return H
@@ -122,6 +123,7 @@ def selftest():
     rt.tools = [send]; rt.contacts = lambda: [{"id": "c3", "name": "Maya Patel"}]
     srv, port, h = boot(rt)
     req(port, "/api/chat", {"text": "reply to Maya for me"}, h); assert sent == []
+    rt.convs[("web", "owner")].agent.held_at -= dt.timedelta(hours=3)   # held for hours: the tap still decides
     held = json.loads(req(port, "/api/pending")[1])
     assert len(held) == 1 and held[0]["args"]["text"] == "Sounds great, see you at 7", held
     assert req(port, "/api/decide", {"conv": "web\tnobody", "decision": "yes"}, h)[0] == 404
