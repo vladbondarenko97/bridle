@@ -132,11 +132,39 @@ JS_STAMP = """const D=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],M=['Jan','Feb'
 const st=d=>'['+D[d.getDay()]+' '+M[d.getMonth()]+' '+p(d.getDate())+' '+d.getFullYear()+' '+p(d.getHours())+':'+p(d.getMinutes())+']';
 """
 
+def occurrences(first, rule, s, e):
+    """Dates of a repeating event in [s, e). Calendar's scripting reports a repeating event by its FIRST date
+    (a weekly meeting from January showed as 'Tue Jan 06' this week), so the rule is expanded here.
+    ponytail: FREQ/INTERVAL/UNTIL/COUNT/BYDAY only; excluded dates and BYMONTHDAY/BYSETPOS are ignored."""
+    r = dict(kv.split("=", 1) for kv in rule.split(";") if "=" in kv)
+    n, freq, out, k = int(r.get("INTERVAL", 1)), r.get("FREQ"), [], 0
+    until = dt.datetime.strptime(r["UNTIL"][:8], "%Y%m%d") + dt.timedelta(1) if "UNTIL" in r else e
+    days = [["MO", "TU", "WE", "TH", "FR", "SA", "SU"].index(d[-2:]) for d in r.get("BYDAY", "").split(",") if d] if freq == "WEEKLY" else []
+    t = first
+    while t < min(e, until) and k < int(r.get("COUNT", 10**6)) and len(out) < 50:
+        for d in (days or [None]):   # each listed weekday of this week
+            x = t + dt.timedelta(d - t.weekday()) if d is not None else t
+            if first <= x < min(e, until) and x >= s: out.append(x)
+        k += 1
+        if freq == "DAILY": t += dt.timedelta(n)
+        elif freq == "WEEKLY": t += dt.timedelta(7 * n)
+        elif freq == "MONTHLY": t = t.replace(year=t.year + (t.month - 1 + n) // 12, month=(t.month - 1 + n) % 12 + 1) if t.day <= 28 else t + dt.timedelta(30 * n)
+        elif freq == "YEARLY": t = t.replace(year=t.year + n) if not (t.month == 2 and t.day == 29) else t + dt.timedelta(365 * n)
+        else: break
+    return sorted(set(out))
+
 def list_events(start, end):
-    return jxa(JS_STAMP + """const C=Application('Calendar'),s=new Date(argv[0]),e=new Date(argv[1]),out=[];
-for(const cal of C.calendars()){const evs=cal.events.whose({_and:[{startDate:{_greaterThan:s}},{startDate:{_lessThan:e}}]})();
-for(const ev of evs){out.push([ev.startDate(),st(ev.startDate())+' '+ev.summary()+' (until '+p(ev.endDate().getHours())+':'+p(ev.endDate().getMinutes())+', '+cal.name()+') id='+ev.uid()])}}
-out.sort((a,b)=>a[0]-b[0]);return JSON.stringify(out.map(x=>x[1]).slice(0,60))""", iso(start), iso(end), timeout=60)
+    s, e = dt.datetime.fromisoformat(iso(start)), dt.datetime.fromisoformat(iso(end))
+    raw = json.loads(jxa("""const C=Application('Calendar'),s=new Date(argv[0]),e=new Date(argv[1]),out=[],t=d=>d.getTime()/1000;
+for(const cal of C.calendars()){for(const ev of cal.events.whose({_and:[{startDate:{_greaterThan:s}},{startDate:{_lessThan:e}}]})()){
+out.push([t(ev.startDate()),t(ev.endDate()),ev.summary(),cal.name(),ev.uid(),ev.recurrence()||''])}}
+return JSON.stringify(out)""", iso(start), iso(end), timeout=60) or "[]")
+    out = []
+    for a, b, title, cal, uid, rule in raw:
+        first = dt.datetime.fromtimestamp(a); length = dt.timedelta(seconds=b - a)
+        for x in (occurrences(first, rule, s, e) if rule else [first] if s <= first < e else []):
+            out.append((x, f"[{x:%a %b %d %Y %H:%M}] {title} (until {x + length:%H:%M}, {cal}) id={uid}"))
+    return json.dumps([t for _, t in sorted(out)][:60])
 
 def create_event(title, start, end, notes="", calendar_name=""):
     return jxa("""const C=Application('Calendar'),cal=argv[4]?C.calendars.byName(argv[4]):C.calendars.whose({writable:true})()[0];
@@ -234,6 +262,12 @@ def selftest():
         RUN = lambda script, *argv, **kw: calls.append((script, argv, kw.get("lang"))) or ("error: no iMessage" if "= iMessage" in script else "")
         assert send_message("u1", 'hi "; do shell script "rm -rf /"') == "sent via SMS to Maya Patel"
         assert [c[1] for c in calls] == [("+15550100101", 'hi "; do shell script "rm -rf /"')] * 2 and all("rm -rf" not in c[0] for c in calls)   # text only in argv
+        D = dt.datetime   # a weekly Tuesday meeting from January, asked about one week in December
+        assert occurrences(D(2026, 1, 6, 14), "FREQ=WEEKLY;INTERVAL=1;UNTIL=20261223T055959Z;BYDAY=TU", D(2026, 12, 1), D(2026, 12, 8)) == [D(2026, 12, 1, 14)]
+        assert occurrences(D(2026, 1, 6, 14), "FREQ=WEEKLY;UNTIL=20261130T000000Z", D(2026, 12, 1), D(2026, 12, 8)) == []   # ended
+        assert occurrences(D(2026, 3, 2, 9), "FREQ=WEEKLY;BYDAY=MO,WE", D(2026, 3, 9), D(2026, 3, 16)) == [D(2026, 3, 9, 9), D(2026, 3, 11, 9)]
+        assert occurrences(D(2020, 12, 4, 18), "FREQ=YEARLY;INTERVAL=1", D(2026, 12, 1), D(2026, 12, 8)) == [D(2026, 12, 4, 18)]
+        assert occurrences(D(2026, 3, 10, 8), "FREQ=DAILY;COUNT=3", D(2026, 3, 11), D(2026, 3, 20)) == [D(2026, 3, 11, 8), D(2026, 3, 12, 8)]
         calls.clear()
         create_event("Lunch", "2026-03-12T12:00", "2026-03-12T13:00", "notes")
         assert calls[0][1][1] == "2026-03-12T12:00:00" and calls[0][2] == "JavaScript"

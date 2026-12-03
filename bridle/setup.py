@@ -29,7 +29,8 @@ def contacts_readable():
     return any(can_read_db(p) for p in (Path.home() / "Library/Application Support/AddressBook").glob("**/AddressBook-v22.abcddb"))
 
 def automation_ok(app, what):
-    try: return subprocess.run(["osascript", "-e", f'tell application "{app}" to count {what}'], capture_output=True, timeout=30).returncode == 0
+    # JavaScript launches the app if it isn't open (AppleScript's 'tell' failed with -600 when Calendar was closed)
+    try: return subprocess.run(["osascript", "-l", "JavaScript", "-e", f"Application('{app}').{what}().length"], capture_output=True, timeout=60).returncode == 0
     except (OSError, subprocess.TimeoutExpired): return False
 
 def checks():
