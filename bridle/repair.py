@@ -46,7 +46,7 @@ def repair(rt, rid, last, expected, repo):
         try: subprocess.run([*agent, prompt], cwd=wt, capture_output=True, text=True, timeout=timeout)
         except (OSError, subprocess.TimeoutExpired) as e: return fail(rt, rid, repo, wt, branch, f"the coding agent didn't finish ({type(e).__name__})")
         git("add", "-A", cwd=wt); git(*GIT_ID, "commit", "-m", f"repair {rid}: {(expected or last['ask'])[:60]}", cwd=wt)
-        stat = git("diff", "--stat", "HEAD~1", cwd=wt).stdout.strip() if git("rev-parse", "HEAD~1", cwd=wt).returncode == 0 else ""
+        stat = git("diff", "--stat", base.strip(), cwd=wt).stdout.strip()   # everything since the base: the agent may have committed on its own
         if git("rev-parse", branch, cwd=repo).stdout == base: return fail(rt, rid, repo, wt, branch, "the agent changed nothing")
         try: t = subprocess.run([sys.executable, "-m", "bridle.selftest"], cwd=wt, capture_output=True, text=True, timeout=300)
         except subprocess.TimeoutExpired: return fail(rt, rid, repo, wt, branch, "the selftest timed out")
@@ -117,5 +117,10 @@ def selftest():
     fake.write_text("#!/bin/sh\necho 'V = 3' > bridle/x.py\n"); sent.clear(); time.sleep(1.1)   # new id
     start_fix(rt, "", repo=repo, wait=True); rid = re.search(r"Fix (\d+)", sent[0]).group(1)
     assert discard_fix(rt, None, re.search(r"(\d+)", rid), "") == "Discarded." and f"repair-{rid}" not in git("branch", cwd=repo).stdout
+    # an agent that commits on its own: the owner is shown every file it changed, not just the last commit
+    fake.write_text("#!/bin/sh\necho x > bridle/other.py && git add -A && git commit -qm a && echo 'V = 4' > bridle/x.py && git commit -qam b\n")
+    sent.clear(); time.sleep(1.1); start_fix(rt, "", repo=repo, wait=True)
+    assert "other.py" in sent[0] and "x.py" in sent[0], sent
+    discard_fix(rt, None, re.search(r"(\d+)", re.search(r"Fix (\d+)", sent[0]).group(1)), "")
     assert "git clone" in start_fix(rt, "", repo=tempfile.mkdtemp())
     shutil.rmtree(repo, ignore_errors=True)
