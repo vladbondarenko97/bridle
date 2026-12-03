@@ -166,6 +166,9 @@ def run():
     log, people, send, *_ = world()   # a split that may have cut the message short holds it instead of sending half
     b = Bridle(scripted("That's for your account settings."), [send], "", NOW, lambda: people)
     r = b.ask("text Maya: I'll cancel the order and delete my account"); assert log == [] and "I'll cancel the order" in r, (log, r)
+    log, people, send, *_ = world()   # "him" after talking about someone else is not Maya from two messages ago
+    b = Bridle(scripted("Maya said hi", "Your brother said hi", "Who's 'him'?"), [send], "", NOW, lambda: people)
+    b.ask("what did Maya Patel say?"); b.ask("what did my brother say?"); b.ask("text him: call me"); assert log == [], log
     print("bridle selftest: ok")
 
 if __name__ == "__main__":

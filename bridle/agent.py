@@ -211,7 +211,7 @@ class Bridle:
         if not (m and send and send.recipient and self.contacts): return None
         who, people = m.group(1).strip().lower(), self.contacts()
         if PRONOUN.match(who):
-            said = " ".join(self.user_turns[:-1]).lower()
+            said = self.user_turns[-2].lower() if len(self.user_turns) > 1 else ""   # "him" = who the last message named, not anyone this conversation ever did
             hits = [p for p in people if p["name"].lower().split("(")[0].strip() in said]
         else:   # "John Chen", "john", or a role: "my boss" matches "Jordan Lee (boss)"
             w = re.sub(r"^(my|the)\s+", "", who)
